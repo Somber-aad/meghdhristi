@@ -1,0 +1,30 @@
+# Verified 2026-08-13 via official product/API-manual pages.
+source_id: "mosdac_soil_moisture"
+provider: "MOSDAC (ISRO)"
+dataset_name: "Soil Wetness Index (SWI)"
+variables: ["soil_moisture"]
+spatial_resolution: "40km native, resampled to 0.125 degree"
+temporal_resolution: "3-day composite"
+format: "GeoTIFF"
+access_method: "api (documented mdapi.py client) + manual portal"
+auth_required: true
+auth_env_var: "MOSDAC_USERNAME,MOSDAC_PASSWORD"
+geographic_coverage: "Indian region 05-24N, 68-90E — Greater Mumbai included"
+historical_availability: "April 2015 - present"
+status: "access-pending"
+enabled: true
+provider_module: "ingestion.providers.mosdac_soil_moisture"
+notes: >
+  IMPORTANT CAVEAT: despite being hosted on MOSDAC (ISRO's INSAT portal),
+  this product is derived from NASA/SMAP L-band radiometer data, not
+  INSAT-3D/3DR. It is the closest verified match to the project's
+  "soil moisture/soil wetness" + "INSAT/MOSDAC" requirement, but is not
+  literally an INSAT sensor product — flag for project-owner awareness.
+  Self-service signup exists at mosdac.gov.in but account activation is
+  manual/email-confirmed with no published SLA; anonymous users cannot
+  download actual data. Download mechanics (mdapi.py + config.json) are
+  documented but not implemented here — will be built once an approved
+  account exists to verify against the live API. Daily cap: 5000 files/user.
+
+output:
+  raw_subdir: "mosdac_soil_moisture"

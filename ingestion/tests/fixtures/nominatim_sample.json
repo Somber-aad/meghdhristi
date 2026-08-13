@@ -1,0 +1,20 @@
+[
+  {
+    "osm_id": 7964376,
+    "osm_type": "relation",
+    "display_name": "Mumbai City District, Maharashtra, India",
+    "geojson": {
+      "type": "Polygon",
+      "coordinates": [[[72.79, 18.89], [72.91, 18.89], [72.91, 19.05], [72.79, 19.05], [72.79, 18.89]]]
+    }
+  },
+  {
+    "osm_id": 7964375,
+    "osm_type": "relation",
+    "display_name": "Mumbai Suburban District, Maharashtra, India",
+    "geojson": {
+      "type": "Polygon",
+      "coordinates": [[[72.77, 18.99], [72.98, 18.99], [72.98, 19.27], [72.77, 19.27], [72.77, 18.99]]]
+    }
+  }
+]

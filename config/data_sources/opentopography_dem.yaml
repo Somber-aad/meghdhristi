@@ -1,0 +1,37 @@
+# Verified 2026-08-13: endpoint is live (returns HTTP 401 without a key).
+source_id: "opentopography_dem"
+provider: "OpenTopography"
+dataset_name: "SRTM GL1 (30m void-filled)"
+variables: ["elevation_dem"]
+spatial_resolution: "30m (1 arc-second)"
+temporal_resolution: "static"
+format: "GeoTIFF"
+access_method: "api"
+auth_required: true
+auth_env_var: "OPENTOPOGRAPHY_API_KEY"
+geographic_coverage: "Greater Mumbai bounding box (18.89-19.27N, 72.77-72.98E)"
+historical_availability: "not applicable — static elevation surface"
+status: "access-pending"
+enabled: true
+provider_module: "ingestion.providers.opentopography_dem"
+notes: >
+  Free self-service API key (no approval wait) at
+  https://portal.opentopography.org/myopentopo. Not yet obtained — pipeline
+  is fully wired and will run as soon as OPENTOPOGRAPHY_API_KEY is set.
+  Alternative considered: Bhuvan/NRSC CartoDEM v3 (~30m, more authoritative
+  for India) but has no public API, only a manual portal capped at 10
+  tiles/day — deferred unless OpenTopography proves insufficient.
+
+request:
+  base_url: "https://portal.opentopography.org/API/globaldem"
+  params:
+    demtype: "SRTMGL1"
+    south: "18.89"
+    north: "19.27"
+    west: "72.77"
+    east: "72.98"
+    outputFormat: "GTiff"
+
+output:
+  raw_subdir: "opentopography_dem"
+  filename: "greater_mumbai_srtm_gl1.tif"

@@ -4,9 +4,9 @@
 
 | Phase | Description | Status |
 |---|---|---|
-| 0 | Project/context foundation | **Complete (current)** |
-| 1 | Data ingestion | Next |
-| 2 | Data preparation | Not started |
+| 0 | Project/context foundation | Complete |
+| 1 | Data ingestion | **Complete (current)** — see caveats in CURRENT_STATE.md |
+| 2 | Data preparation | Next |
 | 3 | Digital Twin state engine | Not started |
 | 4 | Baseline ML | Not started |
 | 5 | Advanced ML | Not started |

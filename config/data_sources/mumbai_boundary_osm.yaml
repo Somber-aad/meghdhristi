@@ -1,0 +1,33 @@
+# Verified 2026-08-13 by direct API call. See docs/DATA_SOURCES.md.
+source_id: "mumbai_boundary_osm"
+provider: "OpenStreetMap (Nominatim)"
+dataset_name: "Mumbai City District + Mumbai Suburban District administrative boundaries"
+variables: ["study_area_boundary"]
+spatial_resolution: "vector (polygon)"
+temporal_resolution: "static (current OSM snapshot)"
+format: "GeoJSON"
+access_method: "api"
+auth_required: false
+auth_env_var: ""
+geographic_coverage: "Mumbai City District + Mumbai Suburban District, Maharashtra, India"
+historical_availability: "not applicable — current administrative snapshot only"
+status: "verified"
+enabled: true
+provider_module: "ingestion.providers.osm_boundary"
+notes: >
+  Approximates Greater Mumbai / BMC limits via two Census/revenue district
+  polygons (OSM relations 7964376, 7964375). Not the official BMC municipal
+  jurisdiction line — Survey of India would be the authoritative source but
+  no working open/no-approval access was found for it. Good enough as the
+  MVP study-area reference; do not treat as legally authoritative.
+
+request:
+  base_url: "https://nominatim.openstreetmap.org/lookup"
+  osm_ids: ["R7964376", "R7964375"]
+  params:
+    format: "json"
+    polygon_geojson: "1"
+
+output:
+  raw_subdir: "mumbai_boundary_osm"
+  filename: "greater_mumbai_districts.geojson"

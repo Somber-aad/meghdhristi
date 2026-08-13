@@ -12,10 +12,17 @@ Start here: [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md) and
 - `backend/` — FastAPI application
 - `frontend/` — React + TypeScript dashboard
 - `ml/` — model training/inference code
+- `ingestion/` — data ingestion pipeline (config → acquire → validate → register)
 - `data/` — local data working directories (git-ignored contents)
 - `config/` — per-data-source configuration
 - `tests/` — cross-cutting/integration tests
 - `docs/` — persistent project documentation
+
+## Ingestion
+
+`python -m ingestion.cli --list` / `<source_id>` / `--all` (run from repo
+root inside `.venv`). See [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) for
+what's verified and what's blocked.
 
 ## Environment
 

@@ -26,3 +26,22 @@ Record of significant, durable decisions. Trivial choices are omitted.
 - Project repository lives on the D: drive due to limited C: drive space.
 - `docs/` is the persistent project memory; conversation history is not
   relied upon across sessions.
+- Never guess a dataset's real download URL/API shape when it can't be
+  confirmed live — mark the source access-pending and document the gap
+  instead (applied to IMD in Phase 1, whose server was unreachable from
+  the dev sandbox and whose exact file-download endpoint wasn't visible
+  from its product page).
+- No blind full-size downloads of large datasets (WorldPop's India raster
+  is 531MB-1.8GB) — verify reachability/format via a small request (e.g.
+  HTTP range read) first; full acquisition happens only when a later
+  phase actually needs the data, with clipping to Greater Mumbai done on
+  read rather than downloading the whole country.
+- Ingestion providers use Python's stdlib (`urllib`) for HTTP, not
+  `requests` — avoids an unneeded dependency for simple GET/range
+  requests. `PyYAML` was added as the only new Phase 1 dependency, since
+  the config-loading requirement genuinely needs a YAML parser.
+- MOSDAC's soil moisture product ("Soil Wetness Index") is SMAP-derived
+  (NASA L-band radiometer), not an INSAT-3D/3DR sensor product, despite
+  being hosted on the MOSDAC/INSAT portal — flagged for project-owner
+  awareness against the INSAT/MOSDAC-only mandate rather than silently
+  treated as compliant.

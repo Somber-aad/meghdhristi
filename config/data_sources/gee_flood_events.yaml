@@ -1,0 +1,34 @@
+# Verified 2026-08-13: access mechanism confirmed, Mumbai coverage NOT confirmed.
+source_id: "gee_flood_events"
+provider: "Cloud to Street / Dartmouth Flood Observatory, via Google Earth Engine"
+dataset_name: "Global Flood Database (GLOBAL_FLOOD_DB/MODIS_EVENTS_V1)"
+variables: ["flood_events_extent"]
+spatial_resolution: "250m"
+temporal_resolution: "per-event (913 events, not regular cadence)"
+format: "GeoTIFF (via Earth Engine)"
+access_method: "api (Google Earth Engine)"
+auth_required: true
+auth_env_var: "GEE_SERVICE_ACCOUNT_KEY"
+geographic_coverage: "global — Mumbai coverage NOT independently confirmed, see notes"
+historical_availability: "Feb 2000 - Dec 2018"
+status: "unverified"
+enabled: false
+provider_module: ""
+notes: >
+  UNRESOLVED: whether this database actually contains a usable Mumbai
+  event is not confirmed — MODIS's 250m resolution and heavy monsoon
+  cloud cover make small/fast urban flash floods (like the well-documented
+  26 July 2005 Mumbai flood — Santacruz recorded 944mm, ~709mm in 5
+  hours) unreliable to detect via this method. Needs direct verification
+  inside Earth Engine (free account) before relying on it as the ML
+  training target. Narrative/impact records for the 2005 event are
+  well-documented (Maharashtra govt fact-finding report, NIDM case
+  study) but are not GIS flood-extent polygons and would need manual
+  georeferencing to use as labels. Other candidates investigated and
+  rejected for now: CWC (live/forecast only, no historical archive
+  found), NRSC/Bhuvan flood hazard atlas (susceptibility zonation, not
+  historical event extent; no confirmed bulk-download format), DFO
+  legacy site (mid-redesign, archive pages 404 as of this check).
+
+output:
+  raw_subdir: "gee_flood_events"

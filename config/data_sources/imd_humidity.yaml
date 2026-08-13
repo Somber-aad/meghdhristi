@@ -1,0 +1,27 @@
+# Verified 2026-08-13 via official Data Supply Portal pages.
+source_id: "imd_humidity"
+provider: "India Meteorological Department (IMD), Data Supply Portal"
+dataset_name: "Station-based relative humidity (hourly/daily/monthly, on-demand)"
+variables: ["humidity"]
+spatial_resolution: "station point data (not gridded)"
+temporal_resolution: "hourly/daily/monthly (on request)"
+format: "unspecified (delivered per request)"
+access_method: "manual request via dsp.imdpune.gov.in"
+auth_required: true
+auth_env_var: ""
+geographic_coverage: "station-dependent — needs confirmation a Mumbai station is included"
+historical_availability: "unconfirmed, request-dependent"
+status: "access-pending"
+enabled: false
+provider_module: ""
+notes: >
+  No free bulk gridded humidity product found on IMD's open pages. This
+  is a PAID, per-request, account+approval-gated system (ID proof/
+  institutional letter, payment via HDFC gateway) — not something an
+  automated pipeline should attempt. era5_land_humidity.yaml is the
+  recommended free path for humidity in the near term; revisit this
+  source only if the project owner decides paid IMD station data is
+  worth the cost/process.
+
+output:
+  raw_subdir: "imd_humidity"

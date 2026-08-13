@@ -1,0 +1,28 @@
+# Verified 2026-08-13 via official product page only — see notes for blockers.
+source_id: "imd_temperature"
+provider: "India Meteorological Department (IMD), Pune"
+dataset_name: "Gridded Maximum/Minimum Temperature (1.0x1.0 degree)"
+variables: ["temperature"]
+spatial_resolution: "1.0 degree"
+temporal_resolution: "daily"
+format: "binary (.GRD)"
+access_method: "bulk download (per official product page — exact URL unconfirmed, see notes)"
+auth_required: false
+auth_env_var: ""
+geographic_coverage: "7.5-37.5N, 67.5-97.5E — includes Mumbai"
+historical_availability: "1951-2024"
+status: "access-pending"
+enabled: false
+provider_module: ""
+notes: >
+  Same two blockers as imd_rainfall.yaml: IMD's server is unreachable
+  from the current dev sandbox (verified via curl, connection refused),
+  and the exact per-year download URL was not confirmed. IMD's own
+  disclaimer also notes reduced station density (~180 stations) informing
+  the grid after 2008 — worth factoring into later data-quality review.
+  1.0 degree resolution is coarse relative to the rainfall grid (0.25
+  degree); ERA5-Land (era5_land_humidity.yaml, ~9km) may be a better
+  primary temperature source once IMD access is resolved.
+
+output:
+  raw_subdir: "imd_temperature"

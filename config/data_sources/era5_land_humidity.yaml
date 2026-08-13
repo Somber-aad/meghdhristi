@@ -1,0 +1,26 @@
+# Verified 2026-08-13: CDS portal reachable; free self-registration confirmed.
+source_id: "era5_land_humidity"
+provider: "ECMWF / Copernicus Climate Data Store (CDS)"
+dataset_name: "ERA5-Land hourly (2m dewpoint temperature, used to derive relative humidity)"
+variables: ["humidity", "temperature (cross-check)"]
+spatial_resolution: "~9km"
+temporal_resolution: "hourly"
+format: "GRIB/NetCDF"
+access_method: "api (cdsapi client)"
+auth_required: true
+auth_env_var: "CDS_API_KEY"
+geographic_coverage: "Global — Greater Mumbai included"
+historical_availability: "1950 - present"
+status: "access-pending"
+enabled: true
+provider_module: "ingestion.providers.era5_land_humidity"
+notes: >
+  Fallback/cross-check source for humidity, since IMD's only humidity
+  product found is paid station data (see imd_humidity.yaml), not a free
+  gridded product. Free CDS account is self-service with no approval wait,
+  but requires the `cdsapi` package (not yet added — Phase 1 has not
+  installed it) and real request logic verified against a live key before
+  implementing acquisition beyond the current AUTH_REQUIRED stub.
+
+output:
+  raw_subdir: "era5_land_humidity"
