@@ -1,0 +1,20 @@
+# Template for documenting/configuring a single external data source.
+# Copy this file, rename to the source's slug (e.g. mosdac_rainfall.yaml),
+# and fill in real values once verified. Do not commit credentials —
+# reference an environment variable name instead of a literal secret.
+# See docs/DATA_SOURCES.md for the full field descriptions.
+
+source_id: ""            # short unique slug, e.g. "mosdac_rainfall"
+provider: ""             # e.g. MOSDAC, IMD, Bhuvan
+dataset_name: ""
+variables: []            # which selected project variable(s) this covers
+spatial_resolution: ""
+temporal_resolution: ""
+format: ""                # e.g. NetCDF, GeoTIFF, CSV
+access_method: ""         # e.g. API, bulk download, manual request
+auth_required: false
+auth_env_var: ""          # name of env var holding credential, if any (never the credential itself)
+geographic_coverage: ""
+historical_availability: ""
+status: "unverified"      # unverified | verified | access-pending | in-use
+notes: ""

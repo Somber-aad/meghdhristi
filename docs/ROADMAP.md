@@ -1,0 +1,25 @@
+# Roadmap
+
+## MVP (Phases 0–10)
+
+| Phase | Description | Status |
+|---|---|---|
+| 0 | Project/context foundation | **Complete (current)** |
+| 1 | Data ingestion | Next |
+| 2 | Data preparation | Not started |
+| 3 | Digital Twin state engine | Not started |
+| 4 | Baseline ML | Not started |
+| 5 | Advanced ML | Not started |
+| 6 | Flood hazard engine | Not started |
+| 7 | Risk + population exposure | Not started |
+| 8 | What-if simulation | Not started |
+| 9 | Validation + explainability | Not started |
+| 10 | Dashboard + integration | Not started |
+
+## Future Advanced Development (Phases 11–16)
+
+Not implemented, documented for direction only. Scope to be defined when
+reached. Examples of future direction: multi-hazard expansion beyond
+flood, continuous data ingestion, automatic periodic model retraining,
+broader geographic coverage beyond Greater Mumbai. Individual phase
+numbers (11–16) will be detailed when the MVP is complete.
