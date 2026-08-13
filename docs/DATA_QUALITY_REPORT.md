@@ -36,22 +36,51 @@ Processing performed: none (nothing to process)
 ## Temperature
 
 ```
-Dataset:          IMD gridded max/min temperature 1.0deg (intended)
+Dataset:          ERA5-Land 2m temperature, Jan 2024, bbox N19.3/S18.9/
+                   W72.7/E73.0, 0.1deg hourly (real; IMD 1.0deg gridded
+                   product still pending, same blockers as rainfall)
 Variable:         temperature
-Status:           PENDING - same blockers as rainfall.
-Processing performed: none
+Time coverage:    2024-01-01 to 2024-01-31 (31 days) — real but short
+Spatial coverage: Greater Mumbai AOI (475.23 km^2), clipped from the
+                   requested bbox via overlap-area-weighted mean of the
+                   8 native grid cells intersecting the AOI polygon
+                   (4 candidate cells excluded as ERA5-Land ocean-mask)
+Spatial resolution: native 0.1deg (~11km), preserved (no new grid)
+Temporal resolution: daily (aggregated from hourly via mean)
+CRS:              EPSG:4326
+Units:             degC (converted from source K)
+Missing data:     0 of 744 hourly source timestamps missing/duplicated
+                   (validated); land-sea NaN cells excluded, not
+                   imputed
+Processing performed: validated -> AOI-clipped (weighted mean) -> K to
+                   degC -> hourly to daily mean
+Output:           data/processed/timeseries/temperature.csv (31 rows)
+Status:           PREPARED (real data) but BLOCKED for ML training —
+                   31 observations is below ml/'s MIN_OBSERVATIONS=60
 ```
 
 ## Humidity
 
 ```
-Dataset:          ERA5-Land 2m dewpoint (fallback, intended)
-Variable:         humidity
-Status:           PENDING - needs free CDS_API_KEY (not yet obtained).
-                   Conversion formula (dewpoint -> RH%, Magnus-Tetens) is
-                   implemented and unit-tested in preparation/units.py,
-                   ready for real data.
-Processing performed: none (no raw data to run it on)
+Dataset:          ERA5-Land 2m temperature + 2m dewpoint, same Jan 2024
+                   file as temperature above (fallback, now real)
+Variable:         humidity (derived)
+Time coverage:    2024-01-01 to 2024-01-31 (31 days) — real but short
+Spatial coverage: same AOI clip as temperature
+Spatial resolution: native 0.1deg (~11km), preserved
+Temporal resolution: daily
+CRS:              EPSG:4326
+Units:             percent RH (derived via Magnus-Tetens,
+                   preparation/units.py, unit-tested since Phase 2)
+Missing data:     0; derived series validated in [0, 100]%
+Invalid values:   0 — range 40.3-74.4% RH, physically plausible for
+                   Mumbai's January dry season
+Processing performed: same AOI clip as temperature -> K to degC (t2m,
+                   d2m) -> hourly to daily mean (each) -> RH derived
+                   from daily temp+dewpoint
+Output:           data/processed/timeseries/humidity.csv (31 rows)
+Status:           PREPARED (real data) but BLOCKED for ML training —
+                   same 60-observation minimum as temperature
 ```
 
 ## Elevation / DEM
@@ -115,16 +144,17 @@ Processing performed: none (no local raster to process)
 |---|---|---|
 | Study area boundary | **Prepared** | none |
 | Rainfall | Pending | IMD unreachable + URL unconfirmed |
-| Temperature | Pending | same as rainfall |
-| Humidity | Pending | needs free CDS API key |
+| Temperature | **Prepared (real, 31 days)** | too short to train — needs 60+ days |
+| Humidity | **Prepared (real, 31 days)** | too short to train — needs 60+ days |
 | Elevation/DEM | Pending | needs free OpenTopography API key |
 | Soil moisture | Pending, source undecided | MOSDAC approval-gated; source not finalized |
 | Flood events | Pending, unverified | Mumbai coverage unconfirmed in candidate DB |
 | Population | Pending | full 531MB-1.8GB download not yet performed |
 
-1 of 8 tracked datasets is actually prepared. This reflects genuine data
-availability, not a shortfall in the preparation pipeline itself — the
-pipeline (`preparation/`) is built and tested for all the transformation
-types (spatial clip, missing-data checks, unit conversion, temporal
-alignment, quality checks) and will run against each variable as soon as
-its raw data is unblocked in Phase 1's providers.
+3 of 8 tracked datasets are now actually prepared (Phase 4 added real
+ERA5-Land temperature and humidity for January 2024). Temperature and
+humidity are real, validated, AOI-clipped daily series — not a
+pipeline shortfall — but at 31 observations each, both are still below
+the `ml/` pipeline's 60-observation minimum for training (see
+docs/ML_BASELINE.md). The other pending variables are unchanged from
+Phase 1/2's blockers.

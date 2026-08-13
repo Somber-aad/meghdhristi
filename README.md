@@ -31,6 +31,12 @@ what's verified and what's blocked.
 [docs/DATA_QUALITY_REPORT.md](docs/DATA_QUALITY_REPORT.md) for what's
 actually prepared vs. pending.
 
+## ML (baseline)
+
+`python -m ml.cli --list` / `status` / `train <variable>`. See
+[docs/ML_BASELINE.md](docs/ML_BASELINE.md) for the dataset contract and
+current blocked-on-data status.
+
 ## Environment
 
 Python 3.11 (see `.venv/`). Copy `.env.example` to `.env` for local

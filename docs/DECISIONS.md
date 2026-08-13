@@ -73,3 +73,94 @@ Record of significant, durable decisions. Trivial choices are omitted.
   100m) would be spatially aggregated down to this grid, not the reverse.
   Provisional pending actual inspection of a real rainfall/DEM raster —
   no source data has been downloaded to confirm this yet.
+- Baseline ML dataset contract (Phase 4): a prepared daily time series
+  per variable at `data/processed/timeseries/<variable>.csv` (columns
+  `date`, `value`, standard unit per `preparation/units.py`) is the one
+  input shape `ml/` accepts. Only rainfall, temperature, humidity, and
+  soil_moisture are valid baseline forecasting targets — elevation_dem
+  and population are static rasters (not time series), and
+  flood_events_extent is a sparse event label reserved for the future
+  hazard-labeling phase, not this regression baseline. See
+  docs/ML_BASELINE.md.
+- Baseline ML validation (Phase 4): chronological (time-ordered)
+  train/val/test splitting only, never random — climate time series are
+  autocorrelated, so a random split would leak adjacent-day information
+  across the split boundary. Model metrics (MAE/RMSE) are always
+  reported alongside a naive-persistence baseline (predict t = value at
+  t-1) computed on the same test split, so accuracy claims have an
+  honest reference point rather than standing alone.
+- Baseline ML model implementation (Phase 4): XGBoost's native Booster
+  API (`xgb.DMatrix`/`xgb.train`), not the scikit-learn wrapper —
+  `xgboost.XGBRegressor` requires scikit-learn to be installed, and
+  scikit-learn is not an approved project dependency (see
+  docs/ARCHITECTURE.md's technology table). `xgboost` was added as the
+  only new Phase 4 dependency.
+- Phase 4 does not write into the Digital Twin state engine
+  (`predicted` state type) — no real model has been trained (no real
+  data exists to train on), and writing a synthetic/test prediction into
+  the real `greater_mumbai_aoi` state would violate the same
+  no-fabricated-values rule `TwinState.upsert_state` already enforces
+  for `observed` data. Deferred until a real trained model exists.
+- NetCDF/reanalysis AOI clipping (Phase 4): for a coarse regular
+  lat/lon grid (e.g. ERA5-Land's ~0.1°/~11km) that's large relative to
+  the Greater Mumbai AOI, "clipping" means selecting the native grid
+  cells whose footprint overlaps the AOI polygon and reducing them to a
+  single AOI value via overlap-area-weighted mean
+  (`preparation/netcdf_clip.py`) — not inventing a finer grid or
+  regridding. Cells missing at a given timestep (e.g. a reanalysis
+  product's static land-sea mask marking an ocean point) are excluded
+  from that timestep's mean with the remaining weights renormalized,
+  rather than treated as zero or interpolated. This is the reusable
+  pattern for any future NetCDF source (rainfall reanalysis, etc.),
+  distinct from `preparation/raster_clip.py`'s rasterio-based
+  crop-to-boundary approach for single/multi-band GeoTIFF rasters
+  (DEM, population).
+- ERA5-Land's t2m, originally requested only as a cross-check input for
+  deriving humidity, is also published as the real `temperature` daily
+  time series (Phase 4) — this is not a new dataset acquisition (no
+  additional external request was made) and docs/DATA_SOURCES.md
+  already named ERA5-Land as a viable fallback source for temperature,
+  independent of the humidity work. Both `temperature.csv` and
+  `humidity.csv` are produced from the same raw file by
+  `preparation/pipelines/prepare_era5_land_humidity.py`.
+- Real data acquired outside the automated `ingestion/` pipeline (e.g.
+  a source manually downloaded via a provider's web form, as with
+  ERA5-Land/CDS in Phase 4) is recorded honestly in that source's raw
+  `_status.meta.json` sidecar and `config/data_sources/*.yaml`
+  (`status: in-use`, `details` noting manual acquisition) rather than
+  left showing a stale `blocked`/`access-pending` status once a real
+  file exists next to it. The automated provider module
+  (`ingestion/providers/era5_land_humidity.py`) is left unchanged as a
+  still-genuine gap — having real data and having automated
+  re-acquisition are tracked as separate facts, neither overstated by
+  the other.
+- **Rainfall training requires a wet-day-validated chronological split,
+  not just `MIN_OBSERVATIONS`.** Rainfall in Greater Mumbai is a
+  zero-inflated, monsoon-driven process: 63.4% of real 2024 days were
+  dry, the median is 0.0mm, and the wet-day mean is 23.4mm. Two
+  consequences make a row-count threshold insufficient on its own.
+  (1) A window dominated by dry days makes MAE/RMSE meaningless — a
+  constant "0.0mm" predictor scores near-perfectly and any model ties
+  it, so the metric measures the ability to emit zero rather than
+  forecasting skill. (2) Chronological splitting (required, see
+  ml/split.py) places the test window at the END of the record, and
+  Mumbai's year ends dry — a calendar-aligned split of a single year
+  puts the test window in November–December, which had **zero** wet
+  days in real 2024. `ml/rainfall_profile.py` therefore gates rainfall
+  training on each split containing real rain events, and
+  `ml.pipeline.run()` blocks rather than training. `MIN_OBSERVATIONS`
+  was NOT changed — this is an additional, stricter gate, not a
+  replacement, and it applies only to rainfall (temperature/humidity
+  have no wet-day concept).
+- **A rainfall baseline needs at least two years of common data**, not
+  one. Verified empirically rather than assumed: no train/val split
+  fraction of 2024 alone satisfies both windows — pushing the test
+  window early enough to capture monsoon strips monsoon out of training
+  (train wet-days fall 101 → 30), while keeping training rich leaves
+  the test window with 0 wet days. The single monsoon cycle cannot be
+  in both. Two years is the minimum depth where training contains one
+  complete monsoon and the test window contains a genuinely rainy
+  period. Independently, with one year each calendar date occurs
+  exactly once, so the `month`/`day_of_year` features are perfectly
+  confounded with that single realization — the model cannot separate
+  "what July looks like" from "what July 2024 happened to do."
