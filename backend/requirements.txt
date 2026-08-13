@@ -1,2 +1,2 @@
-# Dependencies are added only when a phase genuinely requires them.
-# Nothing required yet as of Phase 0.
+fastapi
+uvicorn

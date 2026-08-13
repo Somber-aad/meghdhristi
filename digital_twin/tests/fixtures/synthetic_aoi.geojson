@@ -1,0 +1,13 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {"name": "SYNTHETIC TEST FIXTURE - not real Greater Mumbai data"},
+      "geometry": {
+        "type": "MultiPolygon",
+        "coordinates": [[[[72.80, 18.90], [72.85, 18.90], [72.85, 18.95], [72.80, 18.95], [72.80, 18.90]]]]
+      }
+    }
+  ]
+}

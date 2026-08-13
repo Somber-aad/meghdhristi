@@ -59,6 +59,13 @@ Record of significant, durable decisions. Trivial choices are omitted.
   gridded rainfall/temperature products (the primary intended sources).
   Provisional — to be confirmed once real IMD/ERA5-Land files can
   actually be inspected.
+- Digital Twin storage (Phase 3): SQLite, not PostgreSQL/PostGIS, for
+  now — stdlib-only, zero new dependency, sufficient for a single-AOI
+  state engine with no concurrent writers. Schema is normalized
+  (spatial_units + state_records) so migrating to the project's existing
+  Postgres/PostGIS Docker setup later is a storage-layer swap, not a
+  redesign. Revisit once a real multi-cell grid or concurrent access
+  needs it.
 - MVP target grid resolution: **~0.25° (~25km), candidate only** —
   matches the rainfall driver's documented resolution (the coarsest of
   the primary approved variables once IMD 1° temperature is deprioritized

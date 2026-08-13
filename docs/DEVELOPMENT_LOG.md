@@ -89,3 +89,38 @@ Concise chronological record. No source code or diary entries here.
   had real data to run them against.
 - **Next phase:** Phase 3 — Digital Twin State Engine (will also be
   constrained by the same pending-data blockers).
+
+## 2026-08-13 — Phase 3: Digital Twin State Engine (PARTIAL)
+
+- Built `digital_twin/` package: `models.py` (StateType: observed/
+  derived/predicted/hazard/risk; StateStatus: available/pending/
+  unavailable), `db.py` (SQLite schema: `spatial_units` +
+  `state_records`, normalized for an eventual PostgreSQL/PostGIS
+  migration), `study_area.py`, `state.py` (`TwinState` update/retrieval
+  interface), `bootstrap.py`, `cli.py`, `testing.py` (synthetic grid,
+  test-only, never wired into production paths).
+- Ran `python -m digital_twin.cli bootstrap` live against the real Phase
+  2 AOI: registered spatial unit `greater_mumbai_aoi` (475.23 km²,
+  EPSG:4326), inserted 1 real `derived` value (`area_km2`) and 7
+  explicit `pending` `observed` variables (rainfall, temperature,
+  humidity, soil_moisture, elevation_dem, population,
+  flood_events_extent) — each with a specific documented reason, no
+  fabricated values.
+- Added a minimal FastAPI app (`backend/app/main.py`,
+  `GET /twin/state[/​{unit_id}]`) — started it live, curled both routes
+  against the real bootstrapped state (200/404 as expected), stopped it.
+  New deps: `fastapi`, `uvicorn` (the already-planned backend
+  framework).
+- `TwinState.upsert_state` enforces the missing-data contract at the
+  interface level: `status=available` requires a value,
+  `pending`/`unavailable` must not carry one — tested directly.
+- Added 15 tests (digital_twin) — 47 total across ingestion/preparation/
+  digital_twin, all passing. Fixed a floating-point step-drift bug found
+  while testing the synthetic grid generator (`testing.py`) — switched
+  from repeated float addition to index-based cell computation.
+- **Status: PARTIAL** — the state engine itself works end-to-end on real
+  data; most approved variables are still `pending` because Phase 1/2
+  blockers are unchanged (no new credentials obtained, IMD still
+  unreachable).
+- **Next phase:** Phase 4 — Baseline ML (still constrained by the same
+  pending-data blockers).

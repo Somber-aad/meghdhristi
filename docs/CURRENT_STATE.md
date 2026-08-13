@@ -1,56 +1,46 @@
 # Current State
 
-**Phase: 2 — Data Preparation & Spatial-Temporal Alignment (PARTIAL)**
+**Phase: 3 — Digital Twin State Engine (PARTIAL)**
 
-Marked partial, not complete: most approved variables still have no raw
-data to prepare (see [DATA_SOURCES.md](DATA_SOURCES.md)). The
-preparation pipeline itself is built, tested, and proven end-to-end on
-the one dataset that's actually available.
+Marked partial, not complete: the state engine itself is real and
+working, but most approved variables are still explicitly `pending` —
+Phase 2's data availability hasn't changed.
 
 ## Established
 
-- `preparation/` package: `boundary.py`, `raster_clip.py`, `quality.py`,
-  `units.py`, `temporal.py`, `metadata.py`, `pipelines/`, `cli.py`
-  (`python -m preparation.cli <pipeline_id|--list|--all>`).
-- **Study area boundary — fully prepared**: validated, dissolved into a
-  single AOI polygon, area = 475.23 km², bbox computed. Output at
-  `data/processed/study_area/greater_mumbai_boundary.geojson`, this is
-  now the canonical clip mask for every other dataset.
-- Generic, tested infrastructure ready for when raw data lands: raster
-  clipping (rasterio), missing/invalid/outlier detection, unit
-  conversions (incl. Magnus-Tetens dewpoint→RH%), daily temporal
-  alignment. Validated with synthetic fixtures since no other real raw
-  data exists yet.
-- **Correction to the Phase 1 record**: WorldPop's server advertises
-  Range support but doesn't honor it (confirmed via curl + rasterio/GDAL
-  vsicurl probe) — a windowed remote clip-read is not possible; only a
-  full 531MB-1.8GB download would get real pixels, and that hasn't been
-  done. Population status changed from "verified" to "access-pending".
-- Provisional (not yet data-confirmed) decisions: daily target temporal
-  resolution, ~0.25° candidate target grid resolution, standard units
-  per variable — see [ML_NOTES.md](ML_NOTES.md) and
-  [DECISIONS.md](DECISIONS.md).
-- Data quality report: [DATA_QUALITY_REPORT.md](DATA_QUALITY_REPORT.md).
-- 32 automated tests total (12 ingestion + 20 preparation), all passing.
-- New dependencies: `geopandas`, `rasterio`, `shapely`.
+- `digital_twin/` package: `models.py` (StateType/StateStatus/
+  SpatialUnit/StateRecord), `db.py` (SQLite schema), `study_area.py`
+  (loads the real Phase 2 AOI), `state.py` (`TwinState`: register/
+  upsert/get), `bootstrap.py`, `cli.py`, `testing.py` (synthetic-grid
+  fixture, test-only).
+- **Real state, bootstrapped and verified live**: spatial unit
+  `greater_mumbai_aoi` (475.23 km², EPSG:4326, from Phase 2) + 1 real
+  `derived` value (`area_km2`) + 7 explicit `observed`/`pending`
+  variables (rainfall, temperature, humidity, soil_moisture,
+  elevation_dem, population, flood_events_extent) — each with a
+  specific pending reason, no fabricated values (`value=NULL` enforced
+  by `TwinState.upsert_state`).
+- **Minimal FastAPI demo** (`backend/app/main.py`): `GET /twin/state`,
+  `GET /twin/state/{unit_id}` — run live and curl-tested against the
+  real bootstrapped state (200 for known unit, 404 for unknown).
+- 15 new tests (digital_twin) on top of the existing 32 (ingestion +
+  preparation) — **47 total, all passing**.
+- New dependencies: `fastapi`, `uvicorn` (already the planned backend
+  framework, just not previously installed).
+- Storage decision: SQLite for now, schema shaped for a later
+  PostgreSQL/PostGIS migration — see docs/DECISIONS.md.
 
 ## NOT Implemented / Pending
 
-- Rainfall, temperature: IMD unreachable from this dev sandbox + exact
-  download URL unconfirmed.
-- Humidity: needs a free `CDS_API_KEY` (ERA5-Land fallback).
-- Elevation/DEM: needs a free `OPENTOPOGRAPHY_API_KEY`.
-- Soil moisture: satellite source not finalized (MOSDAC SWI is a
-  candidate only, per explicit project direction); also approval-gated.
-- Flood events: access mechanism known, but Mumbai coverage in the
-  candidate database is unverified.
-- Population: reachable but full download not performed (size policy);
-  no real pixels prepared yet.
-- No digital twin state engine, ML, flood/risk/exposure engine, dashboard.
+- Same 7 pending variables as Phase 2 (see
+  [DATA_SOURCES.md](DATA_SOURCES.md)) — nothing new unblocked.
+- No ML grid finalized (intentionally — Phase 2 left it open).
+- No ML models, flood hazard, risk/exposure calculations, or dashboard.
+- No `predicted`/`hazard`/`risk` state values exist yet (schema supports
+  them; proven only with synthetic values in tests).
 
 ## Next Phase
 
-**Phase 3 — Digital Twin State Engine.** Read
-[PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) and
-[DATA_QUALITY_REPORT.md](DATA_QUALITY_REPORT.md) before starting — most
-variables will still be pending real data at that point.
+**Phase 4 — Baseline ML.** Will still be constrained by the same
+pending-data blockers unless the project owner supplies API keys (see
+[DATA_SOURCES.md](DATA_SOURCES.md)).
