@@ -1,0 +1,21 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {"name": "District A"},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[72.80, 18.90], [72.85, 18.90], [72.85, 18.95], [72.80, 18.95], [72.80, 18.90]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {"name": "District B"},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[72.85, 18.95], [72.90, 18.95], [72.90, 19.00], [72.85, 19.00], [72.85, 18.95]]]
+      }
+    }
+  ]
+}

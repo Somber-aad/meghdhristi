@@ -49,3 +49,43 @@ Concise chronological record. No source code or diary entries here.
   environment and its exact download URL isn't confirmed. Needs retry
   from an unrestricted network or manual follow-up.
 - **Next phase:** Phase 2 — Data Preparation.
+
+## 2026-08-13 — Phase 2: Data Preparation & Spatial-Temporal Alignment (PARTIAL)
+
+- Inspected actual Phase 1 outputs before writing any code: only the
+  Mumbai boundary GeoJSON has real content; WorldPop population was only
+  "verified reachable" (no bytes downloaded); everything else has no
+  local raw data at all.
+- Built `preparation/` package (`boundary.py`, `raster_clip.py`,
+  `quality.py`, `units.py`, `temporal.py`, `metadata.py`, `cli.py`,
+  `pipelines/prepare_boundary.py`) and installed `geopandas`, `rasterio`,
+  `shapely` into the venv.
+- Ran the boundary pipeline live: validated 2 district geometries (0
+  invalid), dissolved into one AOI polygon, computed area (475.23 km²)
+  and bbox — output + metadata sidecar in `data/processed/study_area/`.
+- Tested rasterio's `/vsicurl/` windowed remote read against the real
+  WorldPop URL for the Mumbai bbox; GDAL refused ("Range downloading not
+  supported by this server"). Verified independently with curl: the
+  server returns HTTP 200 (full body) even with an explicit Range
+  header, despite advertising `Accept-Ranges: bytes`. Corrected the
+  Phase 1 record (worldpop_population.yaml, DATA_SOURCES.md,
+  ingestion/providers/worldpop_population.py) — population status
+  demoted from "verified" to "access-pending"; full download needed but
+  not performed.
+- Per explicit project direction, clarified soil moisture's satellite
+  source as an open decision — MOSDAC SWI is a candidate only, not final
+  (docs/DATA_SOURCES.md, docs/DECISIONS.md).
+- Documented provisional (not yet data-confirmed) decisions: daily
+  target temporal resolution, ~0.25° candidate target grid resolution —
+  see docs/ML_NOTES.md and docs/DECISIONS.md.
+- Added `docs/DATA_QUALITY_REPORT.md` — 1 of 8 tracked datasets actually
+  prepared; the other 7 documented as pending with specific reasons.
+- Added 20 tests (preparation) on top of the existing 12 (ingestion); all
+  32 passing.
+- **Status: PARTIAL, not complete** — most approved variables still have
+  no raw data to prepare. The pipeline architecture and generic
+  transformations (spatial clip, quality checks, unit conversion,
+  temporal alignment) are built and tested; only the boundary dataset
+  had real data to run them against.
+- **Next phase:** Phase 3 — Digital Twin State Engine (will also be
+  constrained by the same pending-data blockers).

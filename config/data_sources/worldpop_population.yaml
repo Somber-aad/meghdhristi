@@ -11,15 +11,22 @@ auth_required: false
 auth_env_var: ""
 geographic_coverage: "India (whole country raster; not pre-clipped to Mumbai)"
 historical_availability: "annual rasters 2000-2020"
-status: "verified"
+status: "access-pending"
 enabled: true
 provider_module: "ingestion.providers.worldpop_population"
 notes: >
   Full country raster is 531MB (UN-adjusted constrained variant) to 1.8GB
   (unconstrained) — too large for a Phase 1 test download per the project's
-  data-scope rule. Phase 1 only verifies reachability + file signature via
-  an HTTP range request. Full acquisition + clip-to-Mumbai is Phase 2 work
-  (windowed/VRT read, not a raw full-country download).
+  data-scope rule. Phase 1 verified reachability + file signature via an
+  HTTP range request. CORRECTION (Phase 2, 2026-08-13): the server
+  advertises `Accept-Ranges: bytes` but does NOT actually honor partial
+  Range requests — it returns HTTP 200 with the full 531MB body regardless
+  (confirmed twice with curl, and independently by rasterio/GDAL's vsicurl
+  probe, which refuses with "Range downloading not supported by this
+  server"). Windowed/VRT remote clip-reads are therefore NOT possible
+  against this endpoint. Getting real Mumbai-area pixels requires a full
+  531MB-1.8GB download, which has not been done — population remains
+  access-pending pending an explicit size/bandwidth decision.
 
 request:
   base_url: "https://data.worldpop.org/GIS/Population/Global_2000_2020_Constrained/2020/BSGM/IND/ind_ppp_2020_constrained.tif"

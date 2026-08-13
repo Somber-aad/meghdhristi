@@ -1,0 +1,13 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {"name": "Bowtie (self-intersecting, invalid)"},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[72.80, 18.90], [72.90, 19.00], [72.90, 18.90], [72.80, 19.00], [72.80, 18.90]]]
+      }
+    }
+  ]
+}

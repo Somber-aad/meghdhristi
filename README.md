@@ -13,6 +13,7 @@ Start here: [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md) and
 - `frontend/` — React + TypeScript dashboard
 - `ml/` — model training/inference code
 - `ingestion/` — data ingestion pipeline (config → acquire → validate → register)
+- `preparation/` — data preparation pipeline (clip → validate → align → register)
 - `data/` — local data working directories (git-ignored contents)
 - `config/` — per-data-source configuration
 - `tests/` — cross-cutting/integration tests
@@ -23,6 +24,12 @@ Start here: [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md) and
 `python -m ingestion.cli --list` / `<source_id>` / `--all` (run from repo
 root inside `.venv`). See [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) for
 what's verified and what's blocked.
+
+## Preparation
+
+`python -m preparation.cli --list` / `<pipeline_id>` / `--all`. See
+[docs/DATA_QUALITY_REPORT.md](docs/DATA_QUALITY_REPORT.md) for what's
+actually prepared vs. pending.
 
 ## Environment
 

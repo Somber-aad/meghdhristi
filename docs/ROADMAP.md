@@ -5,9 +5,9 @@
 | Phase | Description | Status |
 |---|---|---|
 | 0 | Project/context foundation | Complete |
-| 1 | Data ingestion | **Complete (current)** — see caveats in CURRENT_STATE.md |
-| 2 | Data preparation | Next |
-| 3 | Digital Twin state engine | Not started |
+| 1 | Data ingestion | Complete — see caveats in CURRENT_STATE.md |
+| 2 | Data preparation | **Partial (current)** — pipeline built/tested; only the study-area boundary had real data to process, see CURRENT_STATE.md |
+| 3 | Digital Twin state engine | Next |
 | 4 | Baseline ML | Not started |
 | 5 | Advanced ML | Not started |
 | 6 | Flood hazard engine | Not started |

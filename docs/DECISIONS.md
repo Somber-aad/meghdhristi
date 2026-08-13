@@ -44,4 +44,25 @@ Record of significant, durable decisions. Trivial choices are omitted.
   (NASA L-band radiometer), not an INSAT-3D/3DR sensor product, despite
   being hosted on the MOSDAC/INSAT portal — flagged for project-owner
   awareness against the INSAT/MOSDAC-only mandate rather than silently
-  treated as compliant.
+  treated as compliant. Soil moisture/wetness stays an approved MVP
+  variable; the satellite source that supplies it remains an open,
+  unfinalized decision (Phase 2) — MOSDAC SWI is a candidate, not the
+  selection.
+- A source advertising `Accept-Ranges: bytes` does not guarantee it
+  actually serves partial content — verify with a real Range request
+  (check for HTTP 206, not just 200) before designing a windowed/clip-
+  on-read pipeline around it. Discovered in Phase 2: WorldPop's server
+  claims range support but always returns the full body; rasterio/GDAL's
+  vsicurl probe correctly refused the connection. The Phase 1 record was
+  corrected accordingly.
+- MVP target temporal resolution: **daily**, matching IMD's daily
+  gridded rainfall/temperature products (the primary intended sources).
+  Provisional — to be confirmed once real IMD/ERA5-Land files can
+  actually be inspected.
+- MVP target grid resolution: **~0.25° (~25km), candidate only** —
+  matches the rainfall driver's documented resolution (the coarsest of
+  the primary approved variables once IMD 1° temperature is deprioritized
+  in favor of ERA5-Land's ~9km). Finer sources (DEM 30m, population
+  100m) would be spatially aggregated down to this grid, not the reverse.
+  Provisional pending actual inspection of a real rainfall/DEM raster —
+  no source data has been downloaded to confirm this yet.

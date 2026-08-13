@@ -6,7 +6,9 @@ loaded by `ingestion/config.py`) — this file is the human-readable
 summary. Do not hardcode URLs/paths/credentials in application code.
 
 Verified 2026-08-13 by direct API calls / official page checks (not
-inferred). See each YAML's `notes` field for full detail.
+inferred). See each YAML's `notes` field for full detail. Updated
+2026-08-13 (Phase 2) with corrections found while actually preparing the
+data — see the Population and Soil Moisture sections below.
 
 ## Rainfall
 
@@ -46,7 +48,7 @@ inferred). See each YAML's `notes` field for full detail.
 |---|---|
 | Config | `mosdac_soil_moisture.yaml` |
 | Provider | MOSDAC (ISRO) — Soil Wetness Index, 0.125°, 3-day composite, since April 2015 |
-| Status | **access-pending** — self-signup exists but account activation is manual/email-confirmed with no published SLA. **Caveat:** this product is SMAP-derived (NASA L-band radiometer), not an INSAT-3D/3DR sensor product, despite being hosted on MOSDAC — flagged for project-owner awareness since the mandate specifies INSAT/MOSDAC. |
+| Status | **access-pending, NOT finalized as the soil moisture source.** Soil moisture/wetness remains an approved MVP variable, but which satellite product supplies it is an open decision — this MOSDAC product is a candidate only. **Caveat:** it is SMAP-derived (NASA L-band radiometer), not an INSAT-3D/3DR sensor product, despite being hosted on MOSDAC — flagged for project-owner awareness since the mandate specifies INSAT/MOSDAC. Self-signup exists but account activation is manual/email-confirmed with no published SLA. |
 
 ## Historical Flood Events / Extent
 
@@ -62,7 +64,7 @@ inferred). See each YAML's `notes` field for full detail.
 |---|---|
 | Config | `worldpop_population.yaml` |
 | Provider | WorldPop — India population counts, 100m, UN-adjusted constrained 2020 |
-| Status | **verified** — HTTP 200, confirmed genuine (Big)TIFF via range request (2026-08-13), no auth. Full raster (531MB–1.8GB depending on variant) intentionally **not bulk-downloaded** in Phase 1 per the no-blind-large-downloads rule; full acquisition + clip-to-Mumbai deferred to Phase 2. |
+| Status | **access-pending** — HTTP 200, confirmed genuine (Big)TIFF, no auth. **Correction (Phase 2):** despite advertising `Accept-Ranges: bytes`, the server does not honor partial Range requests (always HTTP 200 full body, confirmed via curl and independently by rasterio/GDAL's vsicurl probe, which refuses the connection). A windowed/clip-on-read of just the Mumbai area is therefore **not possible** — only a full 531MB–1.8GB download would get real pixels, and that has intentionally not been done pending an explicit size/bandwidth decision. |
 
 ## Study Area Boundary (infrastructure, not a climate variable)
 
@@ -70,7 +72,7 @@ inferred). See each YAML's `notes` field for full detail.
 |---|---|
 | Config | `mumbai_boundary_osm.yaml` |
 | Provider | OpenStreetMap/Nominatim — Mumbai City + Mumbai Suburban district polygons |
-| Status | **verified and ingested** — real GeoJSON acquired 2026-08-13, saved to `data/raw/mumbai_boundary_osm/`. Approximates Greater Mumbai/BMC limits via two Census district polygons; not the official BMC municipal jurisdiction line (Survey of India would be authoritative but no working open access was found). Sufficient as the MVP study-area reference. |
+| Status | **verified, ingested, and prepared** — real GeoJSON acquired 2026-08-13, saved to `data/raw/mumbai_boundary_osm/`. Phase 2 validated geometries (0 invalid), dissolved into a single AOI polygon, and computed area = 475.23 km², bbox = [72.7732, 18.8922, 72.9817, 19.2695] (EPSG:4326) — output at `data/processed/study_area/greater_mumbai_boundary.geojson`. Approximates Greater Mumbai/BMC limits via two Census district polygons; not the official BMC municipal jurisdiction line (Survey of India would be authoritative but no working open access was found). Sufficient as the MVP study-area reference and clip mask for all other datasets. |
 
 ## Entry Format (for new sources)
 
