@@ -1,0 +1,50 @@
+# Verified 2026-08-14 (Phase 4): file structure independently inspected
+# (byte-level + geographic cross-checks) AND confirmed against IMD's
+# official product page. See docs/DATA_SOURCES.md.
+#
+# Distinct from imd_temperature.yaml (Phase 1's generic, still
+# access-pending Max/Min placeholder) — this entry is specifically the
+# real, verified MAXIMUM temperature product, manually acquired.
+source_id: "imd_max_temperature"
+provider: "India Meteorological Department (IMD), Pune"
+dataset_name: "Yearly Gridded Maximum Temperature (1.0 x 1.0) data Binary File"
+variables: ["maximum_temperature"]
+spatial_resolution: "1.0 degree (31x31 grid, 7.5-37.5N x 67.5-97.5E)"
+temporal_resolution: "daily"
+format: "binary (.GRD) — Fortran unformatted, direct-access, no header/record markers"
+access_method: "manual bulk download from official product page (no automated provider implemented)"
+auth_required: false
+auth_env_var: ""
+geographic_coverage: "7.5-37.5N, 67.5-97.5E — includes Mumbai (nearest/dominant cell: 19.5N, 72.5E)"
+historical_availability: "yearly files; this project holds 2024 only"
+status: "in-use"
+enabled: false
+provider_module: ""
+notes: >
+  Explicitly MAXIMUM temperature (MaxT), not mean/average temperature
+  — must never be described as "mean temperature" in code, config, or
+  docs. Not INSAT/MOSDAC satellite data; a separate ground-based/
+  reanalysis-blended IMD product, already an approved project variable
+  ("temperature") per docs/PROJECT_CONTEXT.md, distinct from
+  ERA5-Land's 2m temperature (era5_land_humidity.yaml), which remains
+  the secondary/reanalysis reference and is NOT modified or replaced by
+  this source. Format verified two ways: (1) byte-level — file size
+  (1,406,904 bytes) divides exactly into 366 daily 31x31 little-endian
+  float32 blocks with zero remainder, no header/footer; decoded values
+  are physically implausible as big-endian but physically correct as
+  little-endian; missing-value sentinel (99.9) forms a geographically
+  coherent pattern (100% missing at the domain's ocean/out-of-territory
+  edges). (2) Official confirmation — IMD's product page
+  (https://www.imdpune.gov.in/cmpg/Griddata/Max_1_Bin.html) explicitly
+  states: unit Celsius, UNDEF=99.9, FORM='UNFORMATTED'/ACCESS='DIRECT'/
+  RECL=31*31*4, 366 days for leap years, and "record 1 = January 1st".
+  `enabled: false` / no `provider_module`: acquired manually (raw file
+  already present in data/raw/), no automated re-acquisition path
+  implemented — same honest-gap pattern as era5_land_humidity.yaml
+  before its provider was wired up.
+
+output:
+  raw_subdir: "era5_land_humidity"  # NOTE: file is physically stored in this
+    # directory (pre-existing location, not moved by this task) despite
+    # being an unrelated IMD source — flagged, not corrected, per explicit
+    # instruction to leave the file where it is.

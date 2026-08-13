@@ -1,3 +1,5 @@
 geopandas
 rasterio
 shapely
+xarray
+netCDF4

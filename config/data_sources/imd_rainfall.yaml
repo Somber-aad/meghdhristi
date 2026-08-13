@@ -1,31 +1,41 @@
-# Verified 2026-08-13 via official product page only — see notes for blockers.
+# Verified 2026-08-13 via official product page only (see notes for the
+# original access blockers). Updated 2026-08-14 (Phase 4): a real 2024
+# file has since been manually acquired and processed — see notes.
 source_id: "imd_rainfall"
 provider: "India Meteorological Department (IMD), Pune"
 dataset_name: "High Spatial Resolution (0.25x0.25 degree) Long Period (1901-2024) Daily Gridded Rainfall Data Set over India"
 variables: ["rainfall"]
 spatial_resolution: "0.25 degree (~25km)"
 temporal_resolution: "daily"
-format: "NetCDF / binary (.GRD)"
-access_method: "bulk download (per official product page — exact URL unconfirmed, see notes)"
+format: "NetCDF (RF25_ind2024_rfp25.nc), CF-1.0, NetCDF-3 Classic"
+access_method: "bulk download (per official product page — exact URL still unconfirmed programmatically, see notes)"
 auth_required: false
 auth_env_var: ""
 geographic_coverage: "6.5-38.5N, 66.5-100.0E — includes Mumbai"
-historical_availability: "1901-2024"
-status: "access-pending"
+historical_availability: "1901-2024 (real file on disk: 2024 only)"
+status: "in-use"
 enabled: false
 provider_module: ""
 notes: >
-  TWO unresolved blockers, documented rather than worked around:
-  (1) imdpune.gov.in is unreachable from the current dev sandbox
-  (connection refused on both resolved IPs, verified via curl) — may be a
-  network/firewall restriction specific to this environment, not
-  necessarily the source itself; needs retrying from an unrestricted
-  network. (2) The product page (imdpune.gov.in/cmpg/Griddata/
-  Rainfall_25_NetCDF.html) shows a year-selector UI but the actual
-  per-year file URL pattern could not be confirmed without reaching the
-  site — not implemented to avoid guessing a URL. Page states data is a
-  no-registration direct download; contact cmagpune@gmail.com if this
-  needs manual follow-up.
+  Original TWO access blockers (2026-08-13, unresolved by this project's
+  automation, still real): (1) imdpune.gov.in was unreachable from the
+  dev sandbox (connection refused, verified via curl). (2) The product
+  page's actual per-year file URL pattern could not be confirmed without
+  reaching the site — not implemented to avoid guessing a URL.
+  `ingestion/providers/imd_rainfall` remains an unimplemented stub for
+  the same reason ERA5-Land/IMD MaxT automation is unimplemented — all
+  three were acquired manually.
+
+  Phase 4 update (2026-08-14): the real 2024 file
+  (data/raw/era5_land_humidity/RF25_ind2024_rfp25.nc) was manually
+  acquired and has now been inspected, verified against the official
+  product page, and processed. Real output:
+  data/processed/timeseries/rainfall.csv — 366 days, 2024-01-01 to
+  2024-12-31, no gaps/duplicates/missing, AOI overlap-weighted mean of
+  the 4 native 0.25deg grid cells intersecting Greater Mumbai (see
+  preparation/pipelines/prepare_imd_rainfall.py). This is the MVP's
+  primary rainfall source and the variable the flood-risk pathway
+  depends on.
 
 output:
   raw_subdir: "imd_rainfall"

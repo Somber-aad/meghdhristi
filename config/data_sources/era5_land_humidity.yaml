@@ -1,26 +1,48 @@
 # Verified 2026-08-13: CDS portal reachable; free self-registration confirmed.
+# Updated 2026-08-13 (Phase 4): real January 2024 data manually acquired via
+# the CDS web download form and processed — see notes below.
 source_id: "era5_land_humidity"
 provider: "ECMWF / Copernicus Climate Data Store (CDS)"
-dataset_name: "ERA5-Land hourly (2m dewpoint temperature, used to derive relative humidity)"
-variables: ["humidity", "temperature (cross-check)"]
-spatial_resolution: "~9km"
+dataset_name: "ERA5-Land hourly (2m temperature + 2m dewpoint temperature)"
+variables: ["humidity (derived)", "temperature"]
+spatial_resolution: "0.1deg (~11km), confirmed from real file coordinates"
 temporal_resolution: "hourly"
 format: "GRIB/NetCDF"
-access_method: "api (cdsapi client)"
+access_method: "api (cdsapi client) — automation still unimplemented, see notes"
 auth_required: true
 auth_env_var: "CDS_API_KEY"
 geographic_coverage: "Global — Greater Mumbai included"
 historical_availability: "1950 - present"
-status: "access-pending"
+status: "in-use"
 enabled: true
 provider_module: "ingestion.providers.era5_land_humidity"
 notes: >
-  Fallback/cross-check source for humidity, since IMD's only humidity
-  product found is paid station data (see imd_humidity.yaml), not a free
-  gridded product. Free CDS account is self-service with no approval wait,
-  but requires the `cdsapi` package (not yet added — Phase 1 has not
-  installed it) and real request logic verified against a live key before
-  implementing acquisition beyond the current AUTH_REQUIRED stub.
+  Fallback source for humidity (since IMD's only humidity product found is
+  paid station data, see imd_humidity.yaml) and for temperature (per
+  docs/DATA_SOURCES.md's original fallback note). Phase 4: THREE months
+  (January-March 2024) of real hourly t2m+d2m data for a bbox around
+  Greater Mumbai have been manually acquired via the CDS website download
+  form — NOT via this module's `acquire()`, which remains an
+  AUTH_REQUIRED/cdsapi-not-implemented stub. That stub is now the main
+  practical obstacle to historical expansion: each additional month is
+  currently a manual web download. The real files are clipped to the
+  Greater Mumbai AOI and processed into daily temperature/humidity series
+  — see preparation/pipelines/prepare_era5_land_humidity.py and
+  docs/ML_BASELINE.md. 91 real daily observations clears the ml/
+  pipeline's MIN_OBSERVATIONS=60 threshold.
+
+  ERA5-Land is currently the LIMITING variable for the common
+  multi-source dataset: rainfall and maximum_temperature each already
+  hold the full real 2024 year, so the common ML table is bounded to
+  Jan-Mar 2024 by this source alone. See docs/DATA_SOURCES.md
+  "Historical Expansion Plan" for the exact monthly acquisition pattern.
+
+  Acquisition parameters to reuse for every additional month (kept
+  identical to the three already acquired, so months stay combinable):
+  dataset "ERA5-Land hourly data from 1950 to present"; variables
+  2m_temperature + 2m_dewpoint_temperature; all days, all 24 hours;
+  area N19.3 / W72.7 / S18.9 / E73.0; format NetCDF; ONE file per
+  calendar month, saved as era5_land_<YYYY>_<MM>.nc.
 
 output:
   raw_subdir: "era5_land_humidity"

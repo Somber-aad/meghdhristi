@@ -1,9 +1,10 @@
-"""Generic temporal alignment helper.
+"""Generic temporal alignment helpers.
 
-No currently-available real Phase 1 dataset has a time dimension (the
-only real raw data is the static Mumbai boundary), so this is validated
-with a synthetic fixture in tests/. Kept ready for rainfall/temperature/
-humidity/soil-moisture once their raw data actually exists.
+Now exercised against real data: `align_to_daily` aggregates real
+ERA5-Land hourly t2m/d2m to daily (see prepare_era5_land_humidity.py),
+and rainfall/maximum_temperature arrive daily already. Still validated
+with synthetic fixtures in tests/ — real project data is never read by
+the test suite.
 
 MVP target temporal resolution: DAILY, matching IMD's daily gridded
 rainfall/temperature products (the project's primary intended sources —
@@ -28,3 +29,26 @@ def align_to_daily(series: pd.Series, method: str = "mean") -> pd.Series:
     if method == "ffill":
         return resampler.ffill()
     raise ValueError(f"Unsupported method: {method}")
+
+
+def contiguous_periods(dates) -> list:
+    """Collapse daily dates into contiguous `[start, end]` ISO ranges.
+
+    Used to report which dates a variable holds that did NOT survive the
+    common-date intersection. Listing them individually would be
+    unreadable at multi-year scale (thousands of rows) and easy to skim
+    past — the point is that discarded coverage stays visible, so it is
+    summarized rather than truncated or dropped.
+    """
+    ordered = sorted(pd.DatetimeIndex(dates).unique())
+    if not len(ordered):
+        return []
+
+    periods, start, previous = [], ordered[0], ordered[0]
+    for current in ordered[1:]:
+        if (current - previous).days > 1:
+            periods.append([str(start.date()), str(previous.date())])
+            start = current
+        previous = current
+    periods.append([str(start.date()), str(previous.date())])
+    return periods

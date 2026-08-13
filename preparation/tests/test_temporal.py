@@ -2,7 +2,7 @@ import unittest
 
 import pandas as pd
 
-from preparation.temporal import align_to_daily
+from preparation.temporal import align_to_daily, contiguous_periods
 
 
 class TestTemporal(unittest.TestCase):
@@ -23,6 +23,30 @@ class TestTemporal(unittest.TestCase):
         series = pd.Series([1, 2, 3])
         with self.assertRaises(TypeError):
             align_to_daily(series)
+
+    def test_contiguous_periods_collapses_a_single_run(self):
+        dates = pd.date_range("2024-04-01", "2024-12-31", freq="D")
+        self.assertEqual(contiguous_periods(dates), [["2024-04-01", "2024-12-31"]])
+
+    def test_contiguous_periods_splits_on_gaps(self):
+        dates = list(pd.date_range("2024-01-01", "2024-01-05", freq="D")) + \
+                list(pd.date_range("2024-03-10", "2024-03-12", freq="D"))
+        self.assertEqual(
+            contiguous_periods(dates),
+            [["2024-01-01", "2024-01-05"], ["2024-03-10", "2024-03-12"]],
+        )
+
+    def test_contiguous_periods_handles_empty_single_and_unsorted_input(self):
+        self.assertEqual(contiguous_periods([]), [])
+        self.assertEqual(contiguous_periods(pd.to_datetime(["2024-05-05"])), [["2024-05-05", "2024-05-05"]])
+        unsorted_with_dupes = pd.to_datetime(["2024-01-03", "2024-01-01", "2024-01-02", "2024-01-01"])
+        self.assertEqual(contiguous_periods(unsorted_with_dupes), [["2024-01-01", "2024-01-03"]])
+
+    def test_contiguous_periods_spans_leap_day_without_splitting(self):
+        # Feb 28 -> Feb 29 -> Mar 1 in 2024 is contiguous; a helper
+        # assuming a 28-day February would wrongly split here.
+        dates = pd.date_range("2024-02-28", "2024-03-01", freq="D")
+        self.assertEqual(contiguous_periods(dates), [["2024-02-28", "2024-03-01"]])
 
 
 if __name__ == "__main__":
