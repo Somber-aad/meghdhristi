@@ -1,8 +1,13 @@
-"""CLI: python -m ml.cli <status | rainfall-profile | train <variable> | --list>
+"""CLI: python -m ml.cli <status | rainfall-profile | build-features | train <variable> | --list>
 
 `status` reports, per candidate forecasting variable, whether a prepared
 daily time series exists to train on (see docs/ML_BASELINE.md for the
 dataset contract) — without training anything.
+
+`build-features` writes the 2023-2024 multi-source T+1 rainfall feature
+matrix (ml/feature_matrix.py) for inspection. Read-only with respect to
+every other artifact — like `status` and `rainfall-profile`, it trains
+nothing and writes nothing under data/processed/models/.
 
 `train` is the ONLY entry point in the project that trains on real
 project data and writes real model artifacts; it is the only caller
@@ -54,6 +59,14 @@ def main() -> None:
             "monthly": monthly_rainfall_summary(series),
             "training_readiness": assess_training_readiness(series),
         }, indent=2, default=str))
+        return
+
+    if command == "build-features":
+        # Read-only: builds the 2023-2024 T+1 rainfall feature matrix CSV
+        # from the already-prepared unified daily dataset. Trains nothing.
+        from ml.feature_matrix import run as build_features
+
+        print(json.dumps(build_features(), indent=2, default=str))
         return
 
     if command == "train":

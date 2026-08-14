@@ -1,29 +1,146 @@
 # Current State
 
-**Phase: 4 — Baseline ML (PARTIAL / rainfall+temperature+humidity trainable, soil_moisture blocked)**
+**Phase: 4 — Baseline ML (PARTIAL / 2023–2024 dataset + feature matrix built, training deliberately NOT yet run)**
 
-Marked partial, not complete: the baseline ML pipeline is real, built,
-and tested. Three real ERA5-Land months (January–March 2024) have been
-acquired, validated, combined chronologically, clipped to Greater
-Mumbai, and processed into one continuous 91-day daily temperature/
-humidity series — long enough to genuinely satisfy `ml/`'s
-`MIN_OBSERVATIONS=60` (91 ≥ 60). A second, distinct real temperature
-source — IMD's daily **maximum** temperature (MaxT), the MVP's intended
-primary temperature source — has also been acquired, parsed, and
-processed into a full real 366-day 2024 series
-(`maximum_temperature.csv`), kept fully separate from ERA5-Land's
-`temperature.csv`. A real **rainfall** dataset — IMD's RF25 0.25°
-gridded daily rainfall, the MVP's primary rainfall source and the
-variable the flood-risk pathway actually depends on — has now also been
-acquired, inspected, and processed into a full real 366-day 2024 series
-(`rainfall.csv`). `python -m ml.cli status` reports `rainfall`,
-`temperature`, and `humidity` all as `ready`. A common multi-source
-daily feature table aligning all three on their real overlapping dates
-(`mumbai_climate_daily_2024_q1.csv`, 91 rows, 2024-01-01 to 2024-03-31 —
-currently bounded by humidity's Jan–Mar coverage) has also been
-assembled. No model has actually been trained yet — that remains a
-deliberate next step, not performed in this phase. soil_moisture is
-still fully blocked (no real data at all).
+## Established (Phase 4 — 24-month historical acquisition + 2023–2024 ML dataset)
+
+The 24-month depth that docs/DECISIONS.md identified as the *measured*
+minimum for a defensible rainfall baseline now exists as real data, and
+has been assembled into a leakage-safe feature matrix. **No model has
+been trained** — that remains the next task, deliberately separated so
+the dataset can be inspected first.
+
+**Real raw coverage (acquired, validated — see the acquisition section
+below):** ERA5-Land 24 monthly NetCDFs (2023-01 … 2024-12, zero gaps);
+IMD RF25 rainfall 2023 + 2024; IMD MaxT 2023 + 2024.
+
+**Multi-year preparation.** `prepare_imd_rainfall.py` and
+`prepare_imd_max_temperature.py` gained `run_multi_year()`, mirroring the
+`run_multi_month()` pattern ERA5-Land already used — each year validated
+and AOI-reduced independently through the *same* shared
+`_load_year_series()` the single-year path uses, then ordered, and
+blocked on duplicate dates, absent calendar years, an inconsistent AOI
+cell set, or day-level gaps. The spatial methodology is unchanged and was
+proven so: all 16 pre-existing IMD tests pass unmodified, and MaxT still
+resolves to the same single cell (19.5N, 72.5E). Registered as
+`imd_rainfall_combined` / `imd_max_temperature_combined`.
+
+An honest asymmetry is recorded in MaxT's output metadata: a `.GRD` is a
+headerless binary with **no embedded dates**, so its year genuinely
+cannot be read from content — the filename is the only claim, cross-
+checked against file size (365 vs 366 days), which catches a leap/
+non-leap mislabel but not two same-length years. The NetCDF pipelines
+(ERA5-Land, RF25) still verify periods from file content.
+
+**All three variables now cover the full 731-day calendar:**
+`rainfall.csv`, `maximum_temperature.csv`, `humidity.csv` (and
+ERA5-Land's separate `temperature.csv`) each hold 731 real daily rows,
+2023-01-01 → 2024-12-31. `python -m ml.cli status` reports rainfall,
+temperature, and humidity as `ready` at 731 observations.
+
+**Common dataset — `mumbai_climate_daily_2023_2024.csv`.** 731 rows,
+2023-01-01 → 2024-12-31, columns `date`, `rainfall_mm`,
+`maximum_temperature_c`, `relative_humidity_pct`. Built by
+`build_mumbai_climate_daily_2023_2024.py`, which uses a deliberately
+different date rule from the Q1 builder: it **reindexes onto an
+explicitly constructed expected calendar** rather than inner-joining, so
+a date any source lacked would survive as a visible, reportable NaN
+instead of a silently dropped row. **Measured completeness: 0 missing
+values in any column, 0 duplicate dates, 0 missing calendar dates, 731
+complete rows / 0 incomplete.** rainfall 0–176.96mm (mean 8.38);
+maximum_temperature 26.93–38.57°C (mean 32.38); relative_humidity
+36.70–93.25% (mean 72.67).
+
+**Feature matrix — `mumbai_climate_daily_2023_2024_features.csv`.** Built
+by `ml/feature_matrix.py` (new; `ml/features.py` is untouched, since that
+module is what `ml/pipeline.py`'s training path uses). Timing contract:
+a row dated **T** carries features using only T and earlier, and targets
+`target_rainfall_t1 = rainfall(T+1)`. 731 rows before null handling →
+**723 after**, 2023-01-08 → 2024-12-30. The 8 removed rows are entirely
+structural (7 warm-up rows that cannot form a 7-day lag/window, plus the
+final row which has no T+1) — **0 rows were excluded for genuine
+source-data gaps, because there are none.** 23 features:
+
+- current-day observations (rainfall, maximum temperature, humidity at T)
+- lags 1/2/3/7 for all three variables
+- rainfall trailing rolling sum and mean over 3 and 7 days
+- calendar: `month`, `day_of_year`, `sin_day_of_year`, `cos_day_of_year`
+
+Two conventions were established (neither previously existed) and are
+documented in the output metadata: rolling windows are **trailing/
+right-aligned, ending at and including T**, with `min_periods == window`
+so a warm-up window is NaN rather than a quietly-shorter sum; and the
+cyclical annual period is the **row's own year length (365, or 366 in a
+leap year)** — a fixed 365 would map 2024-12-31 (day 366) onto exactly
+day 1's phase.
+
+`temperature_lag_*` derives from `maximum_temperature_c` (IMD MaxT), not
+a daily mean and not ERA5-Land's `temperature.csv` — stated in the module
+docstring and metadata, so the project's never-call-MaxT-mean-temperature
+rule survives the shorter column prefix.
+
+**Leakage is enforced by test, not assertion.** `ml/tests/
+test_feature_matrix.py` (49 tests) perturbs a value at a future date and
+verifies every earlier feature row is byte-identical — and, more
+strictly, that each `lag_k` changes at *exactly* one row (k days later)
+and each rolling window at *exactly* `window` rows, with a non-vacuity
+check that later rows genuinely do change. The same guarantee is
+re-verified on the final supervised matrix after structural-null removal.
+A gapped or shuffled input calendar is refused outright rather than
+silently shifted across.
+
+**Independently verified against the written CSVs** (not the builders'
+return values): target equals next-day rainfall for all 723 rows, every
+`rainfall_lag_k(T)` equals `rainfall(T-k)`, and `rainfall_rolling_sum_3`
+equals the trailing 3-day sum — 0 mismatches each.
+
+**Training status: not started, by design.** No XGBoost run, no
+`data/processed/models/` directory, `MIN_OBSERVATIONS` / the rainfall
+readiness gate / split policy / hyperparameters / persistence logic all
+unmodified. Whether the rainfall gate now passes on 731 days is the
+question the *next* task inspects; it has deliberately not been
+re-litigated here.
+
+## Established (Phase 4 — historical acquisition layer)
+
+A reusable, resumable acquisition capability now exists —
+`ingestion/historical.py` plus real provider logic — driven by
+`python -m ingestion.cli historical-acquire --start YYYY-MM --end YYYY-MM`.
+It is date-range-driven, not a one-off script: widening to 2015–2026 is a
+date-range change, not a rewrite.
+
+- **ERA5-Land / CDS.** `ingestion/providers/era5_land_humidity.py` gained
+  `build_request()` / `validate_month_file()` / `source_file_metadata()`.
+  The dataset id (`reanalysis-era5-land`) and request field names were
+  read from the live CDS catalogue/process schema rather than guessed.
+  Credentials come from the user's `%USERPROFILE%\.cdsapirc` via
+  `cdsapi.Client()`; no key is ever logged, and a test asserts no
+  credential reaches any report or sidecar. Concurrency is bounded
+  (`CDS_CONCURRENCY`, default 3), downloads land on a unique temp path
+  and are moved into place only after validation, and retries are
+  bounded with backoff.
+- **IMD (both products), previously believed unautomatable.** The old
+  "server unreachable / per-year URL unconfirmed" blocker was true of the
+  earlier dev sandbox but not of this machine. Reading the official
+  product pages' raw HTML revealed plain, unauthenticated forms —
+  `RF25.php` (field `RF25`) and `maxtemp.php` (field `maxtemp`), each
+  taking a year — confirmed live from response headers. Implemented in
+  `ingestion/providers/imd_rainfall.py` and `imd_max_temperature.py`
+  using stdlib `urllib`, per docs/DECISIONS.md.
+- **Discovery is content-based, not filename-based**: every candidate
+  file is opened and validated (correct calendar month/year, complete
+  hourly/daily coverage, no duplicates/gaps, expected variables, real
+  data) before being classified VALID / MISSING / INVALID. A file whose
+  name and content disagree is INVALID, not trusted — the earlier real
+  Feb/Mar 2024 mismatch is why.
+- **Result:** 24 valid ERA5-Land months and both IMD years present, with
+  zero failures and zero validation failures. Already-valid months were
+  skipped, never re-requested. The 2023-04 file (downloaded as a
+  single-month demonstration before the bulk run) was later re-verified
+  independently against all 23 other months — identical grid, variables,
+  CF conventions and ocean-mask, contiguous to 1 hour on both boundaries.
+
+soil_moisture remains fully blocked (no real data at all) — unchanged.
 
 ## Established (Phase 4 — ML pipeline)
 
@@ -346,18 +463,30 @@ it is now enforced in code, not just documented.
   features: they overlap rainfall for only 91 days, so adding them
   would shrink the record to exactly the window shown to be unusable.
 
-### Required acquisition to unblock (nothing downloaded)
+### Required acquisition to unblock — ✅ RESOLVED (all 23 files acquired)
 
-| Source | Files needed | Period |
-|---|---|---|
-| ERA5-Land humidity (monthly) | **21** | 2023-01 … 2023-12, and 2024-04 … 2024-12 |
-| IMD RF25 rainfall (yearly) | **1** | 2023 |
-| IMD MaxT (yearly) | **1** | 2023 |
+| Source | Files needed | Period | Status |
+|---|---|---|---|
+| ERA5-Land humidity (monthly) | **21** | 2023-01 … 2023-12, and 2024-04 … 2024-12 | ✅ acquired + validated |
+| IMD RF25 rainfall (yearly) | **1** | 2023 | ✅ acquired + validated |
+| IMD MaxT (yearly) | **1** | 2023 | ✅ acquired + validated |
 
 23 files total — far short of the ~120-month figure previously floated,
 which this analysis does **not** support as a prerequisite for a first
 baseline. Whether more depth materially improves the model is the
 question the first baseline exists to answer.
+
+**The analysis above remains accurate as the reasoning that set the
+24-month target; its "nothing downloaded" premise is now superseded.**
+The full 2023-01-01 → 2024-12-31 record exists, and the 91-day-window
+and single-year limitations it describes no longer bind: the common
+dataset is 731 days, and humidity/maximum_temperature now overlap
+rainfall for the whole period rather than 91 days (so the stated reason
+for excluding them as rainfall features no longer applies — whether to
+include them is a modelling decision for the next task, not yet made).
+Whether the rainfall readiness gate now passes on 731 days has
+deliberately **not** been re-run or re-litigated here; the gate itself is
+unchanged. See the 2023–2024 dataset section at the top of this file.
 
 ## Established (Phase 3, unchanged — preserved, not touched this phase)
 
@@ -383,31 +512,29 @@ question the first baseline exists to answer.
 
 - soil_moisture: still no prepared file at all, same blocker as Phase
   1/2 (see [DATA_SOURCES.md](DATA_SOURCES.md)).
-- No real XGBoost model has been trained. For temperature/humidity this
-  remains a deliberate deferral (they satisfy the contract). For
-  **rainfall it is now a measured blocker**: the available window has no
-  usable rain in its test split, and `ml.cli train rainfall` refuses —
-  see the rainfall-baseline section above. A scientifically justified
-  DATA BLOCKED result was chosen over a misleading model.
-- `maximum_temperature` (real, 366 days) is not yet a recognized `ml/`
-  forecastable variable — the file is ready at the canonical path, but
-  wiring it in (deciding whether it becomes the "temperature" ML
+- **No real XGBoost model has been trained** — still true, and now a
+  deliberate scope boundary rather than a data blocker. The 2023–2024
+  dataset and feature matrix were built specifically so the data can be
+  inspected *before* any training decision. The rainfall readiness gate
+  is unchanged and has not been re-run against the 731-day record.
+- `maximum_temperature` (real, now 731 days) is not yet a recognized
+  `ml/` forecastable variable — the file is ready at the canonical path,
+  but wiring it in (deciding whether it becomes the "temperature" ML
   target instead of/alongside ERA5-Land's) is a deliberate future
-  decision, not done here.
-- The common multi-source dataset (`mumbai_climate_daily_2024_q1.csv`)
-  is currently limited to Q1 2024 (91 rows) by humidity, the computed
-  limiting variable — rainfall and maximum_temperature each
-  independently hold the full real 2024 year, so 275 days of each are
-  reported as excluded by the intersection. Acquiring ERA5-Land
-  April–December 2024 would widen the common dataset to the full year
-  without touching rainfall/MaxT.
-- **Historical expansion has NOT happened.** Real coverage is still
-  3 ERA5-Land months + 1 IMD year per IMD variable. The architecture
-  now supports multi-year expansion, but no additional data has been
-  downloaded, and the target period remains an open project decision —
-  no target period was ever documented (see
-  [DATA_SOURCES.md](DATA_SOURCES.md)'s "Historical Expansion Plan" for
-  the file-count breakdown and why ERA5-Land dominates the effort).
+  decision, not done here. It *is* used as a feature source in the new
+  2023–2024 feature matrix (`temperature_lag_*`), which is a separate
+  artifact from the `ml/` single-variable dataset contract.
+- The Q1 common dataset (`mumbai_climate_daily_2024_q1.csv`, 91 rows,
+  inner-join) still exists and is unchanged — superseded for ML purposes
+  by `mumbai_climate_daily_2023_2024.csv` (731 rows), which uses a
+  different, calendar-preserving alignment rule. Both builders are
+  registered; neither overwrites the other's output.
+- **Historical expansion HAS now happened** for the 24-month target:
+  24 ERA5-Land months + 2 years per IMD variable, all real and
+  validated. The acquisition layer is date-range-driven, so extending
+  further (e.g. 2015–2026) is an acquisition decision, not an
+  engineering one. The longer-term target period remains an open project
+  decision — no target beyond 24 months has been documented or decided.
 - No ML grid finalized (intentionally — Phase 2 left it open; the
   ERA5-Land/IMD rainfall integrations preserve this, aggregating to the
   single AOI rather than any grid).
@@ -420,10 +547,22 @@ question the first baseline exists to answer.
 
 ## Next Phase
 
-Still **Phase 4 — Baseline ML**, not yet Phase 5: rainfall, temperature,
-and humidity now all have enough real data to train (not yet done — an
-explicit next step). soil_moisture still needs its own real dataset
-(see [DATA_SOURCES.md](DATA_SOURCES.md) for what the project owner
-needs to supply: MOSDAC account approval). Per docs/ML_NOTES.md, Phase
-5 (advanced architectures) is only evaluated "after baseline results
-exist," so it remains blocked until a real model is actually trained.
+Still **Phase 4 — Baseline ML**, not yet Phase 5. The 24-month record
+identified as the measured minimum now exists (731 real days, all three
+variables complete), and a leakage-safe 723-row feature matrix is built
+and verified. The immediate next step is to **inspect that matrix and
+decide whether the dataset is scientifically suitable for training** —
+explicitly the next task, deliberately not begun here.
+
+Open questions that step should settle, none pre-judged: whether the
+rainfall readiness gate passes on the two-year record; whether
+humidity/maximum_temperature should become rainfall features now that
+they overlap the full period; and whether `log1p` is needed given the
+distribution (docs/ML_BASELINE.md already names it as the first thing to
+try if residuals are dominated by extremes).
+
+soil_moisture still needs its own real dataset (see
+[DATA_SOURCES.md](DATA_SOURCES.md): MOSDAC account approval). Per
+docs/ML_NOTES.md, Phase 5 (advanced architectures) is only evaluated
+"after baseline results exist," so it remains blocked until a real model
+is actually trained.

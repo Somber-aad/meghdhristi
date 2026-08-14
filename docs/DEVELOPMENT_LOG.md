@@ -669,3 +669,88 @@ prerequisite.
   a misleading model.
 - **Next:** acquire the 23 files (manual, per the established process),
   then re-run `rainfall-profile` to confirm readiness before training.
+
+## 2026-08-14 — Phase 4: historical acquisition layer (23 files acquired)
+
+- Built `ingestion/historical.py`: a date-range-driven, resumable
+  acquisition engine (`--start YYYY-MM --end YYYY-MM`), bounded
+  concurrency (`CDS_CONCURRENCY`, default 3), bounded retries with
+  backoff, atomic temp→final installs, and VALID/MISSING/INVALID
+  discovery that opens and validates every candidate file rather than
+  trusting its name. Widening to 2015–2026 is a date-range change.
+- **ERA5-Land/CDS automation implemented** (`build_request`,
+  `validate_month_file`, `source_file_metadata`). Dataset id
+  `reanalysis-era5-land` and the request field names were read from the
+  live CDS catalogue/process schema, not guessed. Credentials read from
+  `%USERPROFILE%\.cdsapirc`; a test asserts no key reaches any report or
+  sidecar.
+- **IMD automation implemented, reversing a documented blocker.** The
+  Phase 1 "server unreachable / per-year URL unconfirmed" finding was
+  true of the old dev sandbox but not this machine. Inspecting the
+  official product pages' raw HTML (not their rendered text) revealed
+  plain unauthenticated forms — `RF25.php`/`RF25` and
+  `maxtemp.php`/`maxtemp`, each taking a year — confirmed live via
+  response headers. Implemented with stdlib `urllib` per DECISIONS.md.
+  The original blockers were preserved in the YAML notes as history
+  rather than erased.
+- **Acquired: 20 ERA5-Land months + 1 demo month + 2 IMD years = the
+  full 23-file requirement.** Zero download failures, zero validation
+  failures. The 3 pre-existing 2024 months were detected as VALID and
+  skipped byte-untouched.
+- 59 new tests (ERA5 request/validation, IMD validation, orchestration
+  incl. retries, concurrency isolation, resumability, credential
+  non-leakage, target-collision) — **228 total, all passing**, none
+  contacting the network.
+
+## 2026-08-14 — Phase 4: 2023–2024 ML dataset + leakage-safe feature matrix
+
+- **Verified 2023-04 independently before use** (it had been downloaded
+  as a single-month demonstration, not by deliberate request):
+  re-derived every check directly from the NetCDF rather than reusing
+  the validator that admitted it, then cross-compared against all 23
+  other months — identical grid, variables, CF-1.7 conventions and
+  10-cell ocean mask, 720 hourly steps with no gaps/duplicates, and
+  contiguous to exactly 1 hour with both 2023-03 and 2023-05. VERIFIED.
+- **Multi-year preparation** added to both IMD pipelines
+  (`run_multi_year()`), mirroring ERA5-Land's existing
+  `run_multi_month()`. Both share one `_load_year_series()` with the
+  single-year path, so the spatial methodology is provably unchanged —
+  all 16 pre-existing IMD tests pass unmodified and MaxT still resolves
+  to cell 19.5N/72.5E. Recorded an honest asymmetry: a `.GRD` has no
+  embedded dates, so its year comes from the filename, cross-checked
+  against file size (365 vs 366 days) — which catches a leap/non-leap
+  mislabel but not two same-length years.
+- All three variables reprocessed to **731 real daily rows**
+  (2023-01-01 → 2024-12-31).
+- **`mumbai_climate_daily_2023_2024.csv`** (new builder): reindexes onto
+  an explicitly constructed expected calendar instead of inner-joining,
+  so a missing source date would remain a visible NaN rather than a
+  silently dropped row. Measured: 731 rows, 0 missing values, 0
+  duplicates, 0 missing calendar dates, 731/731 complete.
+- **`ml/feature_matrix.py`** (new; `ml/features.py` untouched, since that
+  is what the training path uses): 23 features — current-day
+  observations, lags 1/2/3/7 for all three variables, rainfall trailing
+  rolling sum/mean over 3 and 7 days, and calendar features including
+  cyclical encoding. Target `target_rainfall_t1(T) = rainfall(T+1)`.
+  731 → **723 rows**, 2023-01-08 → 2024-12-30; all 8 removed rows are
+  structural (7 warm-up + 1 final target), **0 genuine source gaps**.
+- Two conventions established and documented (neither existed before):
+  rolling windows are trailing/right-aligned ending at and including T
+  with `min_periods == window`; the cyclical annual period is the row's
+  own year length (365/366), since a fixed 365 would map 2024-12-31 onto
+  day 1's phase.
+- **Leakage enforced by test**: perturbing a future value leaves every
+  earlier feature row byte-identical, and — more strictly — each `lag_k`
+  changes at exactly one row (k days later) and each rolling window at
+  exactly `window` rows, with a non-vacuity check. Verified again on the
+  final supervised matrix. Gapped or shuffled input calendars are
+  refused rather than silently shifted across.
+- Independently re-verified from the written CSVs (not the builders'
+  return values): target == next-day rainfall for all 723 rows, every
+  `rainfall_lag_k(T)` == `rainfall(T-k)`, trailing 3-day sum correct —
+  0 mismatches each.
+- 49 new tests — **277 total, all passing**. No model trained, no
+  `data/processed/models/` created, `MIN_OBSERVATIONS`/readiness gate/
+  split policy/hyperparameters/persistence all unmodified.
+- **Next:** inspect the feature matrix and decide whether the dataset is
+  scientifically suitable for training — explicitly deferred.

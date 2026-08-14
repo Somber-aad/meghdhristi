@@ -12,11 +12,11 @@ variables: ["maximum_temperature"]
 spatial_resolution: "1.0 degree (31x31 grid, 7.5-37.5N x 67.5-97.5E)"
 temporal_resolution: "daily"
 format: "binary (.GRD) — Fortran unformatted, direct-access, no header/record markers"
-access_method: "manual bulk download from official product page (no automated provider implemented)"
+access_method: "automated form POST (year -> maxtemp.php), see 2026-08-14 notes below — ingestion/providers/imd_max_temperature.py"
 auth_required: false
 auth_env_var: ""
 geographic_coverage: "7.5-37.5N, 67.5-97.5E — includes Mumbai (nearest/dominant cell: 19.5N, 72.5E)"
-historical_availability: "yearly files; this project holds 2024 only"
+historical_availability: "yearly files; this project holds 2023, 2024"
 status: "in-use"
 enabled: false
 provider_module: ""
@@ -38,10 +38,25 @@ notes: >
   (https://www.imdpune.gov.in/cmpg/Griddata/Max_1_Bin.html) explicitly
   states: unit Celsius, UNDEF=99.9, FORM='UNFORMATTED'/ACCESS='DIRECT'/
   RECL=31*31*4, 366 days for leap years, and "record 1 = January 1st".
-  `enabled: false` / no `provider_module`: acquired manually (raw file
-  already present in data/raw/), no automated re-acquisition path
-  implemented — same honest-gap pattern as era5_land_humidity.yaml
-  before its provider was wired up.
+  `enabled: false` / no `provider_module`: the 2024 file was acquired
+  manually; those two fields still gate only the generic single-shot
+  `ingestion.cli <source_id>` flow, which has no per-year parameter, so
+  they were left unchanged rather than repurposed.
+
+  Historical acquisition update (2026-08-14): automated per-year
+  acquisition IS now possible — this machine can reach imdpune.gov.in
+  (unlike the earlier dev sandbox), and its real HTML reveals a plain,
+  unauthenticated form (`<form name="rain" action="maxtemp.php"
+  method="post">` with a `maxtemp` year field), confirmed live by
+  inspecting response headers (`Content-Disposition: attachment;
+  filename=Maxtemp/MaxT_2023.GRD`). `ingestion/providers/
+  imd_max_temperature.py` implements this (`download_year`,
+  `validate_year_file`, reusing `preparation.imd_grd.read_grd`'s exact
+  byte-size verification), driven by `ingestion.historical`.
+  `Maxtemp_MaxT_2023.GRD` was acquired this way and validated (1,403,060
+  bytes = 365 x 31 x 31 x 4, the correct non-leap-year size). Not yet
+  processed into maximum_temperature.csv (multi-year preparation is a
+  separate, deliberately deferred step).
 
 output:
   raw_subdir: "era5_land_humidity"  # NOTE: file is physically stored in this

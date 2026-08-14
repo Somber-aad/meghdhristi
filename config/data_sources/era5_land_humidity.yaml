@@ -8,7 +8,7 @@ variables: ["humidity (derived)", "temperature"]
 spatial_resolution: "0.1deg (~11km), confirmed from real file coordinates"
 temporal_resolution: "hourly"
 format: "GRIB/NetCDF"
-access_method: "api (cdsapi client) — automation still unimplemented, see notes"
+access_method: "api (cdsapi client) — historical (per-month) acquisition now implemented via ingestion.historical, see notes; this YAML's generic single-shot acquire() stub is unchanged"
 auth_required: true
 auth_env_var: "CDS_API_KEY"
 geographic_coverage: "Global — Greater Mumbai included"
@@ -43,6 +43,23 @@ notes: >
   2m_temperature + 2m_dewpoint_temperature; all days, all 24 hours;
   area N19.3 / W72.7 / S18.9 / E73.0; format NetCDF; ONE file per
   calendar month, saved as era5_land_<YYYY>_<MM>.nc.
+
+  Historical acquisition update (2026-08-14): the cdsapi provider IS now
+  implemented — `ingestion/providers/era5_land_humidity.py` gained
+  `build_request()`/`validate_month_file()`/`source_file_metadata()`,
+  driven by `ingestion.historical.run_era5_land_historical(start, end)`
+  (`python -m ingestion.cli historical-acquire --start YYYY-MM --end
+  YYYY-MM`). Verified LIVE against the CDS catalogue rather than
+  guessed: collection id `reanalysis-era5-land` (title "ERA5-Land hourly
+  data from 1950 to present" — an exact match), request fields
+  `variable/year/month/day/time/area/data_format/download_format`.
+  Credentials come from `%USERPROFILE%\.cdsapirc` via `cdsapi.Client()`,
+  NOT from `auth_env_var`/`CDS_API_KEY` above — that field still
+  describes only this YAML's original generic `acquire(cfg, raw_dir)`
+  stub (unchanged, still AUTH_REQUIRED/blocked, since it has no
+  per-month parameter). Having real per-month acquisition and having the
+  generic single-shot stub implemented are tracked as separate facts,
+  same convention as the manual-acquisition note above.
 
 output:
   raw_subdir: "era5_land_humidity"

@@ -37,9 +37,17 @@ from ingestion.metadata import write_metadata
 from preparation.boundary import load_boundary
 from preparation.netcdf_clip import aoi_weighted_mean, cell_overlap_weights, cell_validity
 
-RAW_PATH = Path("data/raw/era5_land_humidity/RF25_ind2024_rfp25.nc")
+RAW_DIR = Path("data/raw/era5_land_humidity")
+RAW_PATH = RAW_DIR / "RF25_ind2024_rfp25.nc"
 BOUNDARY_PATH = Path("data/processed/study_area/greater_mumbai_boundary.geojson")
 OUT_DIR = Path("data/processed/timeseries")
+
+# Discovery glob for yearly RF25 files, mirroring
+# prepare_era5_land_humidity.RAW_FILENAME_GLOB. As there, filenames only
+# LOCATE candidates — each file's actual period comes from its own TIME
+# coordinate, never from its name (unlike IMD MaxT's headerless .GRD,
+# which has no embedded dates at all).
+RAW_FILENAME_GLOB = "RF25_ind*_rfp25.nc"
 
 NATIVE_GRID_RESOLUTION_DEG = 0.25
 DATA_VAR = "RAINFALL"
@@ -51,7 +59,13 @@ MISSING_VALUE = -999.0
 SOURCE_URL = "https://www.imdpune.gov.in/cmpg/Griddata/Rainfall_25_NetCDF.html"
 
 
-def run(raw_path: Path = RAW_PATH, boundary_path: Path = BOUNDARY_PATH, out_dir: Path = OUT_DIR) -> dict:
+def _load_year_series(raw_path: Path, boundary_path: Path) -> dict:
+    """Validates and AOI-aggregates one yearly RF25 NetCDF. Returns either
+    `{"status": "ok", "series": ..., "weights": ..., "validity": ...}` or a
+    `pending`/`blocked` status dict. Extracted so `run()` (single year) and
+    `run_multi_year()` share ONE implementation of the spatial methodology
+    — unchanged from the original single-year `run()`.
+    """
     if not raw_path.exists():
         return {"status": "pending", "reason": f"raw input not found: {raw_path}"}
     if not boundary_path.exists():
@@ -111,6 +125,28 @@ def run(raw_path: Path = RAW_PATH, boundary_path: Path = BOUNDARY_PATH, out_dir:
                       f"{len(expected)} expected from {daily_mm.index.min().date()} to {daily_mm.index.max().date()}",
         }
 
+    return {"status": "ok", "series": daily_mm, "weights": weights, "validity": validity}
+
+
+def discover_raw_files(raw_dir: Path = RAW_DIR) -> list:
+    """Every candidate yearly RF25 NetCDF currently on disk. Sorted by
+    filename for stable output only — real chronological ordering is
+    redone in `run_multi_year()` from each file's own TIME coordinate.
+    """
+    if not raw_dir.exists():
+        return []
+    return sorted(raw_dir.glob(RAW_FILENAME_GLOB))
+
+
+def run(raw_path: Path = RAW_PATH, boundary_path: Path = BOUNDARY_PATH, out_dir: Path = OUT_DIR) -> dict:
+    loaded = _load_year_series(raw_path, boundary_path)
+    if loaded["status"] != "ok":
+        return loaded
+
+    daily_mm = loaded["series"]
+    weights = loaded["weights"]
+    validity = loaded["validity"]
+
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"{VARIABLE}.csv"
     _write_series_csv(daily_mm, out_path)
@@ -169,6 +205,151 @@ def run(raw_path: Path = RAW_PATH, boundary_path: Path = BOUNDARY_PATH, out_dir:
         "metadata_path": str(meta_path),
         "n_days": len(daily_mm),
         "date_range": [str(daily_mm.index.min().date()), str(daily_mm.index.max().date())],
+        "aoi_cells_used": len(weights),
+    }
+
+
+def run_multi_year(raw_paths: list = None, boundary_path: Path = BOUNDARY_PATH, out_dir: Path = OUT_DIR,
+                    raw_dir: Path = RAW_DIR) -> dict:
+    """Combines multiple yearly RF25 files into one continuous daily
+    series, mirroring `prepare_era5_land_humidity.run_multi_month()`.
+
+    Each year is validated and AOI-aggregated independently via the shared
+    `_load_year_series()` (identical spatial methodology to `run()`), then
+    ordered by each file's OWN first timestamp (never by filename), and
+    the combined series is checked for duplicate dates, absent calendar
+    years, and day-level gaps across year boundaries. Requires every year
+    to resolve to the same set of AOI cells, since a differing cell set
+    would silently change what the series represents.
+    """
+    raw_paths = list(raw_paths) if raw_paths else discover_raw_files(raw_dir)
+    if not raw_paths:
+        return {
+            "status": "pending",
+            "reason": f"no IMD RF25 raw files matching {RAW_FILENAME_GLOB!r} found in {raw_dir}",
+        }
+    if not boundary_path.exists():
+        return {"status": "pending", "reason": f"canonical AOI not found: {boundary_path}"}
+
+    per_year = []
+    for raw_path in raw_paths:
+        raw_path = Path(raw_path)
+        loaded = _load_year_series(raw_path, boundary_path)
+        if loaded["status"] != "ok":
+            return {**loaded, "reason": f"{raw_path.name}: {loaded.get('reason', '')}"}
+        per_year.append((raw_path, loaded))
+
+    # Order by each file's own verified first timestamp, not its filename.
+    per_year.sort(key=lambda item: item[1]["series"].index.min())
+
+    first_cells = set(per_year[0][1]["weights"].keys())
+    for raw_path, loaded in per_year[1:]:
+        if set(loaded["weights"].keys()) != first_cells:
+            return {
+                "status": "blocked",
+                "reason": f"{raw_path.name}: AOI-overlapping grid cells differ from "
+                          f"{per_year[0][0].name} — years are not on a consistent grid",
+            }
+
+    series = pd.concat([loaded["series"] for _, loaded in per_year]).sort_index()
+
+    dupes = series.index[series.index.duplicated()]
+    if len(dupes) > 0:
+        return {
+            "status": "blocked",
+            "reason": f"duplicate dates across combined years (e.g. {list(dupes[:3])}) — "
+                      "years overlap, refusing to silently pick one",
+        }
+
+    covered_years = sorted({int(y) for y in series.index.year.unique()})
+    absent = [y for y in range(covered_years[0], covered_years[-1] + 1) if y not in set(covered_years)]
+    if absent:
+        return {
+            "status": "blocked",
+            "reason": f"missing calendar year(s) within the acquired span {covered_years[0]}.."
+                      f"{covered_years[-1]}: {absent} — not fabricated or interpolated; acquire and re-run",
+            "years_covered": covered_years,
+            "years_missing": absent,
+        }
+
+    expected = pd.date_range(series.index.min(), series.index.max(), freq="D")
+    if len(series) != len(expected):
+        return {
+            "status": "blocked",
+            "reason": f"gap(s) in combined daily series: {len(series)} days present, {len(expected)} "
+                      f"expected from {series.index.min().date()} to {series.index.max().date()} "
+                      "(all calendar years present, so this is a within-year gap)",
+        }
+
+    weights = per_year[0][1]["weights"]
+    validity = per_year[0][1]["validity"]
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"{VARIABLE}.csv"
+    _write_series_csv(series, out_path)
+
+    meta_path = Path(str(out_path) + ".meta.json")
+    write_metadata(meta_path, {
+        "dataset_id": VARIABLE,
+        "variable": VARIABLE,
+        "variable_note": (
+            "Daily accumulated rainfall (IMD RF25 gridded product) — the MVP's primary "
+            "rainfall source and intended primary ML forecasting target. Not mm/hour, "
+            "not humidity, not derived from ERA5-Land."
+        ),
+        "unit_of_measure": UNIT,
+        "source": "India Meteorological Department (IMD), Pune",
+        "dataset": "High Spatial Resolution (0.25x0.25 degree) Long Period Daily Gridded Rainfall Data Set over India (Pai et al. 2014)",
+        "provenance_url": SOURCE_URL,
+        "raw_input_paths": [str(p) for p, _ in per_year],
+        "source_years": covered_years,
+        "n_source_years": len(covered_years),
+        "native_spatial_resolution_deg": NATIVE_GRID_RESOLUTION_DEG,
+        "temporal_resolution": "daily",
+        "aoi_clip_method": (
+            "overlap-area-weighted mean of native IMD RF25 0.25deg grid cells intersecting "
+            "the Greater Mumbai boundary (preparation.netcdf_clip) — identical to the "
+            "single-year path; verified to resolve to the same cell set in every year combined"
+        ),
+        "aoi_cells_considered": {
+            f"{lat_v},{lon_v}": {
+                "geometric_overlap_fraction": round(w, 4),
+                "fraction_of_days_with_data": round(validity[(lat_v, lon_v)], 4),
+            }
+            for (lat_v, lon_v), w in weights.items()
+        },
+        "missing_value_handling": (
+            f"source file declares missing_value/_FillValue={MISSING_VALUE} as NetCDF variable "
+            "attributes; xarray decodes these to NaN automatically on open. Run is blocked "
+            "(nothing written) if any AOI-overlapping cell has any missing day in any year."
+        ),
+        "combined_years_verification": (
+            f"{len(per_year)} file(s) discovered, ordered by each file's own verified first "
+            "timestamp (not filename), concatenated, and checked for duplicate dates, absent "
+            "calendar years, a consistent AOI cell set, and day-level gaps across year "
+            "boundaries — none found"
+        ),
+        "transformations": [
+            "opened each RF25 NetCDF (RAINFALL variable, TIME/LATITUDE/LONGITUDE dims) via xarray",
+            "verified units='mm', no duplicate/out-of-range coordinates, per year",
+            "identified native 0.25deg grid cells overlapping the Greater Mumbai AOI",
+            "verified all overlapping cells have complete (no-missing-day) data in every year",
+            "computed overlap-area-weighted daily mean across those cells",
+            "concatenated years chronologically; verified no duplicate/absent/gapped dates",
+            "no unit conversion (source already mm), no interpolation, no downscaling",
+        ],
+        "boundary_path": str(boundary_path),
+        "n_days": len(series),
+        "date_range": [str(series.index.min().date()), str(series.index.max().date())],
+    })
+
+    return {
+        "status": "prepared",
+        "output": str(out_path),
+        "metadata_path": str(meta_path),
+        "n_days": len(series),
+        "date_range": [str(series.index.min().date()), str(series.index.max().date())],
+        "source_years": covered_years,
         "aoi_cells_used": len(weights),
     }
 

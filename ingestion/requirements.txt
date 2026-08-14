@@ -1,1 +1,2 @@
 PyYAML
+cdsapi>=0.7.7

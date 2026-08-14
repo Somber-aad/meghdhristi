@@ -22,8 +22,11 @@ PIPELINES = {
     "era5_land_humidity": "preparation.pipelines.prepare_era5_land_humidity",
     "era5_land_humidity_combined": ("preparation.pipelines.prepare_era5_land_humidity", "run_multi_month"),
     "imd_max_temperature": "preparation.pipelines.prepare_imd_max_temperature",
+    "imd_max_temperature_combined": ("preparation.pipelines.prepare_imd_max_temperature", "run_multi_year"),
     "imd_rainfall": "preparation.pipelines.prepare_imd_rainfall",
+    "imd_rainfall_combined": ("preparation.pipelines.prepare_imd_rainfall", "run_multi_year"),
     "mumbai_climate_daily_q1": "preparation.pipelines.build_mumbai_climate_daily",
+    "mumbai_climate_daily_2023_2024": "preparation.pipelines.build_mumbai_climate_daily_2023_2024",
 }
 
 

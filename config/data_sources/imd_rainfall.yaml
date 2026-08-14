@@ -8,23 +8,21 @@ variables: ["rainfall"]
 spatial_resolution: "0.25 degree (~25km)"
 temporal_resolution: "daily"
 format: "NetCDF (RF25_ind2024_rfp25.nc), CF-1.0, NetCDF-3 Classic"
-access_method: "bulk download (per official product page — exact URL still unconfirmed programmatically, see notes)"
+access_method: "automated form POST (year -> RF25.php), see 2026-08-14 notes below — ingestion/providers/imd_rainfall.py"
 auth_required: false
 auth_env_var: ""
 geographic_coverage: "6.5-38.5N, 66.5-100.0E — includes Mumbai"
-historical_availability: "1901-2024 (real file on disk: 2024 only)"
+historical_availability: "1901-2024 (real files on disk: 2023, 2024)"
 status: "in-use"
 enabled: false
 provider_module: ""
 notes: >
-  Original TWO access blockers (2026-08-13, unresolved by this project's
-  automation, still real): (1) imdpune.gov.in was unreachable from the
-  dev sandbox (connection refused, verified via curl). (2) The product
-  page's actual per-year file URL pattern could not be confirmed without
-  reaching the site — not implemented to avoid guessing a URL.
-  `ingestion/providers/imd_rainfall` remains an unimplemented stub for
-  the same reason ERA5-Land/IMD MaxT automation is unimplemented — all
-  three were acquired manually.
+  Original TWO access blockers (2026-08-13, from the earlier dev sandbox):
+  (1) imdpune.gov.in was unreachable (connection refused, verified via
+  curl). (2) The product page's actual per-year file URL pattern could
+  not be confirmed without reaching the site. Both are now superseded —
+  see the 2026-08-14 update below — but kept here as history, since they
+  were real for that environment.
 
   Phase 4 update (2026-08-14): the real 2024 file
   (data/raw/era5_land_humidity/RF25_ind2024_rfp25.nc) was manually
@@ -36,6 +34,21 @@ notes: >
   preparation/pipelines/prepare_imd_rainfall.py). This is the MVP's
   primary rainfall source and the variable the flood-risk pathway
   depends on.
+
+  Historical acquisition update (2026-08-14, same day): on this
+  (different) dev machine imdpune.gov.in IS reachable, and its real HTML
+  (not just the rendered page) reveals a plain, unauthenticated form —
+  `<form name="RF25" action="RF25.php" method="post">` with a `RF25`
+  year field — confirmed live by inspecting response headers
+  (`Content-Disposition: attachment; filename=RF25/ind2023_rfp25.nc`).
+  `ingestion/providers/imd_rainfall.py` implements this (`download_year`,
+  `validate_year_file`), driven by `ingestion.historical`, not by this
+  YAML's `provider_module`/`enabled` (left unchanged; those still gate
+  only the generic single-shot `ingestion.cli <source_id>` flow, which
+  has no per-year parameter). `RF25_ind2023_rfp25.nc` was acquired this
+  way and validated against the same structural rules as the 2024 file.
+  Not yet processed into rainfall.csv (multi-year preparation is a
+  separate, deliberately deferred step — see docs/DEVELOPMENT_LOG.md).
 
 output:
   raw_subdir: "imd_rainfall"
