@@ -1,0 +1,74 @@
+.shell {
+  display: flex;
+  height: 100%;
+  background: var(--surface-base);
+}
+
+.main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+}
+
+.content {
+  flex: 1;
+  overflow-y: auto;
+  /* The page body must never scroll horizontally; wide children scroll
+     inside their own containers instead. */
+  overflow-x: hidden;
+}
+
+.contentInner {
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  padding: var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(3, 6, 10, 0.6);
+  z-index: 999;
+}
+
+.mobileBar {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .mobileBar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--border-subtle);
+    background: var(--surface-raised);
+  }
+
+  .menuButton {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-default);
+    background: var(--surface-overlay);
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+
+  .mobileTitle {
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+  }
+
+  .contentInner {
+    padding: var(--space-5) var(--space-4);
+    gap: var(--space-5);
+  }
+}

@@ -1,0 +1,29 @@
+.sidebar {
+  width: var(--sidebar-width);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-raised);
+  border-right: 1px solid var(--border-subtle);
+  height: 100%;
+  overflow: hidden;
+}
+
+/* Tablet and below: sidebar becomes an overlay drawer so the map keeps its
+   full width. Desktop map/chart usability is never traded for mobile. */
+@media (max-width: 900px) {
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 1000;
+    transform: translateX(-100%);
+    transition: transform var(--motion-base);
+    box-shadow: var(--shadow-md);
+  }
+
+  .open {
+    transform: translateX(0);
+  }
+}
