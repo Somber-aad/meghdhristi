@@ -1,0 +1,80 @@
+/* Rainfall page layout */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.sectionTitle {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+  margin: 0;
+}
+
+/* Latest observation row: MetricCard + coverage card */
+.metricRow {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: var(--space-4);
+  align-items: start;
+}
+
+@media (max-width: 720px) {
+  .metricRow {
+    grid-template-columns: 1fr;
+  }
+}
+
+.coverageCard {
+  min-width: 0;
+}
+
+.coverageList {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.coverageRow {
+  display: contents;
+}
+
+.coverageRow dt {
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.coverageRow dd {
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+/* Prediction section: main card + two right cards */
+.twoCol {
+  display: grid;
+  grid-template-columns: 1fr 340px;
+  gap: var(--space-4);
+  align-items: start;
+}
+
+@media (max-width: 860px) {
+  .twoCol {
+    grid-template-columns: 1fr;
+  }
+}
+
+.metricsCol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}

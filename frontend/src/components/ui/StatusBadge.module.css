@@ -1,0 +1,79 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  border-radius: var(--radius-full);
+  border: 1px solid;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.md {
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-xs);
+}
+
+.sm {
+  padding: 2px var(--space-2);
+  font-size: var(--text-2xs);
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.success {
+  color: var(--status-available);
+  background: var(--status-available-bg);
+  border-color: var(--status-available-border);
+}
+
+.pending {
+  color: var(--status-pending);
+  background: var(--status-pending-bg);
+  border-color: var(--status-pending-border);
+}
+
+.unavailable {
+  color: var(--status-unavailable);
+  background: var(--status-unavailable-bg);
+  border-color: var(--status-unavailable-border);
+}
+
+.error {
+  color: var(--status-error);
+  background: var(--status-error-bg);
+  border-color: var(--status-error-border);
+}
+
+.loading {
+  color: var(--status-loading);
+  background: var(--status-loading-bg);
+  border-color: var(--status-loading-border);
+}
+
+.loading .dot {
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading .dot {
+    animation: none;
+  }
+}
