@@ -57,10 +57,13 @@ export function useTimeseries(
 }
 
 /** `GET /rainfall/prediction` */
-export function useRainfallPrediction(): UseQueryResult<RainfallPrediction, ApiError> {
+export function useRainfallPrediction(
+  enabled = true,
+): UseQueryResult<RainfallPrediction, ApiError> {
   return useQuery<RainfallPrediction, ApiError>({
     queryKey: rainfallKeys.prediction(),
     queryFn: ({ signal }) => fetchRainfallPrediction({ signal }),
+    enabled,
     ...sharedOptions,
   });
 }

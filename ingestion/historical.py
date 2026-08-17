@@ -95,14 +95,35 @@ def classify_era5_month(year: int, month: int, raw_dir: Path) -> dict:
     return {"status": "valid" if result["valid"] else "invalid", "reason": result["reason"]}
 
 
+def variables_present_in_file(path: Path) -> set:
+    """Canonical variable names (era5.HISTORICAL_ERA5_LAND_VARIABLES subset)
+    actually found in an existing raw file — used to compute exactly which
+    of the 8 historical-corpus variables a given month still needs, rather
+    than treating a month as a single valid/missing unit.
+    """
+    import xarray as xr
+    ds = xr.open_dataset(path, decode_timedelta=False)
+    try:
+        return {era5.SHORT_TO_CANON[v] for v in ds.data_vars if v in era5.SHORT_TO_CANON}
+    finally:
+        ds.close()
+
+
 def discover_era5_status(start: str, end: str, raw_dir: Path = None) -> dict:
     raw_dir = Path(raw_dir) if raw_dir else DEFAULT_RAW_DIR
     return {ym: classify_era5_month(ym[0], ym[1], raw_dir) for ym in month_range(start, end)}
 
 
-def _write_era5_month_sidecar(final_path: Path, year: int, month: int, request: dict, request_id) -> None:
+def _dataset_description(variables: list) -> str:
+    names = ", ".join(variables)
+    return f"ERA5-Land hourly ({names})"
+
+
+def _write_era5_month_sidecar(final_path: Path, year: int, month: int, request: dict, request_id,
+                               variables: list = None, extra: dict = None) -> None:
     source_meta = era5.source_file_metadata(final_path)
     period = f"{year:04d}-{month:02d}"
+    variables = variables or list(era5.CDS_VARIABLES)
     record = {
         "raw_filename": final_path.name,
         "metadata_json_created_at": pd.Timestamp.now(tz="UTC").isoformat(),
@@ -112,9 +133,9 @@ def _write_era5_month_sidecar(final_path: Path, year: int, month: int, request: 
             "_note": "Curated by the project (config/data_sources/era5_land_humidity.yaml, docs/DATA_SOURCES.md), not read from the file.",
             "source_id": "era5_land_humidity",
             "provider": "ECMWF / Copernicus Climate Data Store (CDS)",
-            "dataset": "ERA5-Land hourly (2m temperature + 2m dewpoint temperature)",
+            "dataset": _dataset_description(variables),
             "source_type": "reanalysis",
-            "variables": ["temperature", "humidity (derived from temperature + dewpoint)"],
+            "variables": list(variables),
             "data_format": "NetCDF",
             "requested_bounding_box": request["area"],
             "acquisition_method": (
@@ -134,19 +155,30 @@ def _write_era5_month_sidecar(final_path: Path, year: int, month: int, request: 
             "real values returned by the CDS API for this download, not invented."
         ),
     }
+    if extra:
+        record.update(extra)
     write_metadata(era5_sidecar_path(final_path), record)
 
 
 def download_and_validate_era5_month(year: int, month: int, raw_dir: Path, client,
                                       max_retries: int = DEFAULT_MAX_RETRIES,
                                       retry_backoff_seconds: float = DEFAULT_RETRY_BACKOFF_SECONDS,
-                                      sleep_fn=time.sleep) -> dict:
+                                      sleep_fn=time.sleep, variables: list = None) -> dict:
     """Downloads, validates, and atomically installs one month. Each call
     owns a unique temp filename and a unique final filename (its own
     year/month) — concurrent calls for different months can never collide.
     A month that fails validation after all retries is left un-downloaded
     (the previous file, if any, is untouched) and reported, never silently
     accepted.
+
+    `variables` (canonical CDS names) defaults to era5.CDS_VARIABLES
+    (t2m+d2m) — every existing caller is unaffected. Pass
+    era5.HISTORICAL_ERA5_LAND_VARIABLES (or a subset) to request the
+    broader historical-corpus set instead. This function always targets
+    the conventional `era5.raw_filename(year, month)` path and refuses to
+    run if that path is already occupied — see
+    `download_and_validate_supplemental_variables()` for adding variables
+    to a month that already has a file.
     """
     raw_dir = Path(raw_dir)
     raw_dir.mkdir(parents=True, exist_ok=True)
@@ -155,13 +187,13 @@ def download_and_validate_era5_month(year: int, month: int, raw_dir: Path, clien
 
     last_error = None
     for attempt in range(1, max_retries + 1):
-        request = era5.build_request(year, month)
+        request = era5.build_request(year, month, variables=variables)
         try:
             remote = client.client.submit(era5.DATASET_ID, request)
             request_id = remote.request_id
             remote.download(str(tmp_path))
 
-            validation = era5.validate_month_file(tmp_path, year, month)
+            validation = era5.validate_month_file(tmp_path, year, month, expected_vars=variables)
             if not validation["valid"]:
                 last_error = validation["reason"]
                 tmp_path.unlink(missing_ok=True)
@@ -170,14 +202,124 @@ def download_and_validate_era5_month(year: int, month: int, raw_dir: Path, clien
                     continue
                 return {"status": "invalid", "reason": last_error, "path": None}
 
+            if final_path.exists():
+                # Another process/call installed it while we were downloading.
+                tmp_path.unlink(missing_ok=True)
+                return {"status": "skipped", "path": str(final_path),
+                        "reason": f"{final_path.name} appeared during download — not overwritten"}
             os.replace(tmp_path, final_path)
-            _write_era5_month_sidecar(final_path, year, month, request, request_id)
+            _write_era5_month_sidecar(final_path, year, month, request, request_id, variables=variables)
             return {"status": "downloaded", "reason": None, "path": str(final_path), "request_id": request_id}
 
         except Exception as exc:
             last_error = f"{type(exc).__name__}: {exc}"
             if tmp_path.exists():
                 tmp_path.unlink(missing_ok=True)
+            if attempt < max_retries:
+                sleep_fn(retry_backoff_seconds * attempt)
+                continue
+            return {"status": "failed", "reason": last_error, "path": None}
+
+    return {"status": "failed", "reason": last_error or "unknown error", "path": None}
+
+
+def download_and_validate_supplemental_variables(year: int, month: int, raw_dir: Path, client,
+                                                   missing_variables: list,
+                                                   max_retries: int = DEFAULT_MAX_RETRIES,
+                                                   retry_backoff_seconds: float = DEFAULT_RETRY_BACKOFF_SECONDS,
+                                                   sleep_fn=time.sleep) -> dict:
+    """Adds `missing_variables` (canonical CDS names) to a month that
+    already has a valid raw file, WITHOUT ever overwriting the existing
+    file until the merge is verified. The existing file's current
+    variables are never re-requested or re-downloaded.
+
+    Flow: download only the missing variables to a throwaway temp file ->
+    validate them -> open both datasets, merge in memory, write the
+    merged result to a second temp file -> validate the merge covers
+    every variable the original file had plus the new ones -> atomically
+    replace the original. Any failure at any step leaves the original
+    file untouched.
+    """
+    import xarray as xr
+
+    raw_dir = Path(raw_dir)
+    final_path = raw_dir / era5.raw_filename(year, month)
+    if not final_path.exists():
+        return {"status": "failed", "reason": f"no existing file to supplement at {final_path}", "path": None}
+
+    original_vars = variables_present_in_file(final_path)
+    new_vars = [v for v in missing_variables if v not in original_vars]
+    if not new_vars:
+        return {"status": "skipped", "path": str(final_path),
+                "reason": "requested variables already present in the existing file"}
+
+    dl_tmp_path = raw_dir / f".tmp_supp_{era5.raw_filename(year, month)}.{uuid.uuid4().hex}.part"
+    merge_tmp_path = raw_dir / f".tmp_merged_{era5.raw_filename(year, month)}.{uuid.uuid4().hex}.part"
+
+    last_error = None
+    for attempt in range(1, max_retries + 1):
+        request = era5.build_request(year, month, variables=new_vars)
+        try:
+            remote = client.client.submit(era5.DATASET_ID, request)
+            request_id = remote.request_id
+            remote.download(str(dl_tmp_path))
+
+            validation = era5.validate_month_file(dl_tmp_path, year, month, expected_vars=new_vars)
+            if not validation["valid"]:
+                last_error = validation["reason"]
+                dl_tmp_path.unlink(missing_ok=True)
+                if attempt < max_retries:
+                    sleep_fn(retry_backoff_seconds * attempt)
+                    continue
+                return {"status": "invalid", "reason": last_error, "path": None}
+
+            ds_existing = xr.open_dataset(final_path, decode_timedelta=False).load()
+            ds_new = xr.open_dataset(dl_tmp_path, decode_timedelta=False).load()
+            ds_existing.close()
+            ds_new.close()
+            dl_tmp_path.unlink(missing_ok=True)
+
+            try:
+                merged = xr.merge([ds_existing, ds_new], join="exact", combine_attrs="override")
+            except Exception as exc:
+                return {"status": "invalid", "path": None,
+                        "reason": f"merge failed (coordinates/time likely mismatch between existing file and "
+                                  f"new download): {type(exc).__name__}: {exc}"}
+
+            merged.to_netcdf(merge_tmp_path)
+            merged.close()
+
+            merge_validation = era5.validate_month_file(
+                merge_tmp_path, year, month,
+                expected_vars=[era5.SHORT_TO_CANON[v] for v in original_vars] + new_vars,
+            )
+            if not merge_validation["valid"]:
+                merge_tmp_path.unlink(missing_ok=True)
+                return {"status": "invalid", "path": None,
+                        "reason": f"merged file failed validation, original left untouched: {merge_validation['reason']}"}
+
+            os.replace(merge_tmp_path, final_path)
+            _write_era5_month_sidecar(
+                final_path, year, month, request, request_id,
+                variables=sorted({era5.SHORT_TO_CANON[v] for v in original_vars} | set(new_vars)),
+                extra={
+                    "supplemental_acquisition": {
+                        "supplemented_at": pd.Timestamp.now(tz="UTC").isoformat(),
+                        "variables_already_present_before_this_run": sorted(
+                            era5.SHORT_TO_CANON[v] for v in original_vars),
+                        "variables_added_this_run": sorted(new_vars),
+                        "note": "Existing variables were not re-downloaded; only the listed new variables "
+                                "were requested from CDS and merged into the pre-existing file.",
+                    },
+                },
+            )
+            return {"status": "downloaded", "reason": None, "path": str(final_path),
+                    "request_id": request_id, "variables_added": sorted(new_vars)}
+
+        except Exception as exc:
+            last_error = f"{type(exc).__name__}: {exc}"
+            dl_tmp_path.unlink(missing_ok=True)
+            merge_tmp_path.unlink(missing_ok=True)
             if attempt < max_retries:
                 sleep_fn(retry_backoff_seconds * attempt)
                 continue

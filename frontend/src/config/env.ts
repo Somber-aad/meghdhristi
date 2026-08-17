@@ -48,9 +48,20 @@ export const MAP_INITIAL_VIEW = {
   zoom: 10,
 };
 
+/**
+ * CARTO Voyager, not Dark Matter: measured, the `dark_all` tileset averages
+ * RGB(9,9,9) — effectively black, which is why the map read as unreadably
+ * dark. Voyager keeps the app's dark chrome around it while giving the map
+ * itself real contrast (roads/labels/land use legible, AOI overlay stands
+ * out against it). `maxZoom` is capped at 18: sampled tiles confirm CARTO's
+ * real detail thins out sharply past that (z18 ≈ 78 distinct colours per
+ * tile, z20 ≈ 20, ~78% one flat colour) — zooming further was producing the
+ * "large pixelated blocks" because Leaflet was stretching near-blank tiles,
+ * not because the underlying climate data has that resolution.
+ */
 export const TILE_LAYER = {
-  url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+  url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
   attribution:
     '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-  maxZoom: 19,
+  maxZoom: 18,
 };

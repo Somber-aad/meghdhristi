@@ -12,6 +12,7 @@ an overlap-area-weighted mean of the native grid cells that actually
 intersect the AOI polygon (preparation/netcdf_clip.py), excluding
 ERA5-Land's ocean-masked (NaN) cells.
 """
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -37,21 +38,45 @@ OUT_DIR = Path("data/processed/timeseries")
 # edits per acquired month.
 RAW_FILENAME_GLOB = "era5_land_*.nc"
 
+# The pre-2023 historical batches (era5_land_<start>_<end>/raw/<year>/) were
+# manually acquired into a nested layout instead of RAW_FILENAME_GLOB's flat
+# one. Matches only a bare "<year>_<month>.nc" base file per month — "_partN"
+# files are deliberately excluded here: they are incomplete/superseded
+# fragments of a month already covered by its base file (confirmed by
+# scripts/audit_era5_land.py / audit_era5_land_2006_2010.py), not additional
+# distinct months, so including them would just hand run_multi_month() a
+# duplicate to reject rather than a real file to combine.
+NESTED_BATCH_GLOB = "era5_land_*_*/raw/*/*.nc"
+NESTED_BASE_FILENAME_RE = re.compile(r"^\d{4}_\d{2}\.nc$")
+
 REQUESTED_BBOX = {"north": 19.3, "south": 18.9, "west": 72.7, "east": 73.0}
 NATIVE_GRID_RESOLUTION_DEG = 0.1
 REQUIRED_VARS = ("t2m", "d2m")
 
 
 def discover_raw_files(raw_dir: Path = RAW_DIR) -> list:
-    """Every candidate monthly ERA5-Land NetCDF currently on disk.
+    """Every candidate monthly ERA5-Land NetCDF currently on disk — both the
+    flat `era5_land_<YYYY>_<MM>.nc` files directly under `raw_dir` and the
+    nested historical-batch layout's base monthly files (see
+    NESTED_BATCH_GLOB). Naturally ignores `.json` sidecars, `test/` fixture
+    files, and other datasets sharing the directory (RF25_*.nc,
+    Maxtemp_*.GRD, ...) since none of those match either glob.
 
     Sorted by filename purely for stable, reproducible output — the
     actual chronological ordering is redone in `run_multi_month()` from
-    each file's verified timestamps, never from these names.
+    each file's verified timestamps, never from these names. A month
+    covered by more than one batch (e.g. 2006, present in both
+    era5_land_2001_2006 and era5_land_2006_2010) is intentionally NOT
+    deduplicated here — `run_multi_month()` already fails loudly on
+    duplicate timestamps rather than silently picking one, which is the
+    correct behavior until that overlap is resolved by acquisition, not
+    by discovery.
     """
     if not raw_dir.exists():
         return []
-    return sorted(raw_dir.glob(RAW_FILENAME_GLOB))
+    flat = raw_dir.glob(RAW_FILENAME_GLOB)
+    nested = (p for p in raw_dir.glob(NESTED_BATCH_GLOB) if NESTED_BASE_FILENAME_RE.match(p.name))
+    return sorted(set(flat) | set(nested))
 
 
 def sidecar_path(raw_path: Path) -> Path:
