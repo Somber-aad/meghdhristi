@@ -1,7 +1,11 @@
-"""Minimal FastAPI app exposing the Digital Twin state (Phase 3 demo).
+"""FastAPI app exposing the Digital Twin state and the XGBoost rainfall
+inference service (Greater Mumbai prototype).
 
-Not the final API — just enough to show GET /twin/state works against
-the real Digital Twin built in digital_twin/. Run:
+Serves the Digital Twin (Phase 3) plus rainfall prediction / metrics /
+feature-importance / observed-timeseries / What-If scenario endpoints
+built on the Experiment 6 model (ml/inference.py). Not real-time: the
+rainfall model's source data ends 2024-12-31 — see each rainfall route's
+response for explicit provenance. Run:
     uvicorn backend.app.main:app --reload
 """
 from fastapi import FastAPI, HTTPException
@@ -9,7 +13,10 @@ from fastapi import FastAPI, HTTPException
 from digital_twin.state import TwinState
 from digital_twin.study_area import AOI_UNIT_ID
 
-app = FastAPI(title="Greater Mumbai Digital Twin", version="0.1.0")
+from .rainfall import router as rainfall_router
+
+app = FastAPI(title="Greater Mumbai Digital Twin", version="0.2.0")
+app.include_router(rainfall_router)
 
 
 @app.get("/twin/state")

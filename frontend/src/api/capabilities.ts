@@ -20,13 +20,15 @@
  * When a route ships, flip `status` to `'integrated'` and add the resource
  * function — no component needs to change.
  *
- * STATUS NOTE: the project's own docs/ lag the working tree. The reasons below
- * reflect the authoritative current state: 2023-2024 acquisition is complete,
- * the unified daily dataset (731 rows, 2023-01-01 to 2024-12-31) and the
- * supervised feature matrix (723 rows, 23 features, target_rainfall_t1) are
- * both built and leakage-tested, but XGBoost training has not been run and no
- * model artifacts exist. The blockers below are therefore about *serving* and
- * *training*, not about missing data.
+ * STATUS NOTE: XGBoost training has since run (Experiments 1-6; the serving
+ * model is Experiment 6, a two-stage occurrence+log-amount formulation) and
+ * backend/app/rainfall.py now serves prediction/metrics/feature-importance/
+ * observed-timeseries/What-If over HTTP. Those five capabilities below are
+ * `integrated`. flood.risk, flood.events, scenario.simulate (the
+ * *flood-hazard* What-If, not the rainfall-model one), catalog.datasets and
+ * catalog.models remain genuinely not-implemented — they depend on the
+ * flood hazard/risk engines (Phases 6-7) and the model/dataset registry
+ * (Phase 10), none of which exist yet.
  */
 
 export type CapabilityStatus = 'integrated' | 'not-implemented';
@@ -37,6 +39,7 @@ export type CapabilityId =
   | 'rainfall.prediction'
   | 'rainfall.modelMetrics'
   | 'rainfall.featureImportance'
+  | 'rainfall.scenario'
   | 'flood.risk'
   | 'flood.events'
   | 'scenario.simulate'
@@ -75,48 +78,50 @@ export const CAPABILITIES: Record<CapabilityId, CapabilityDescriptor> = {
   'timeseries.observed': {
     id: 'timeseries.observed',
     label: 'Observed climate time series',
-    status: 'not-implemented',
+    status: 'integrated',
     endpoint: 'GET /timeseries/{variable}?from={date}&to={date}',
     expects:
       'An ordered array of { date, value } for one variable, with missing dates either absent or explicitly null.',
-    blockedBy:
-      'The data exists on disk — the unified Greater Mumbai daily dataset covers 2023-01-01 to 2024-12-31 (731 rows, no missing calendar dates) — but no HTTP route exposes it. The Digital Twin state engine stores only the latest record per variable, not history.',
-    phase: 'Phase 10',
+    phase: 'Phase 4',
   },
 
   'rainfall.prediction': {
     id: 'rainfall.prediction',
     label: 'Rainfall prediction',
-    status: 'not-implemented',
-    endpoint: 'GET /predictions/rainfall',
+    status: 'integrated',
+    endpoint: 'GET /rainfall/prediction',
     expects:
-      'Next-day (T+1) rainfall prediction for the AOI: predicted value, target date, units, model id, and an uncertainty interval where the model legitimately provides one.',
-    blockedBy:
-      'The supervised feature matrix is complete and leakage-tested (723 rows, 2023-01-08 to 2024-12-30, 23 features, target_rainfall_t1), but XGBoost training has not yet been run and no model artifact exists. No prediction can be served because none has been produced.',
+      'Next-day (T+1) rainfall prediction for the AOI: predicted value, target date, units, and model id. Served from the persisted Experiment 6 artifact; the prediction targets the day after the historical dataset ends (2025-01-01, since the source series ends 2024-12-31) — explicitly labelled is_real_time: false, not a live forecast.',
     phase: 'Phase 4',
   },
 
   'rainfall.modelMetrics': {
     id: 'rainfall.modelMetrics',
     label: 'Rainfall model metrics',
-    status: 'not-implemented',
-    endpoint: 'GET /models/rainfall/metrics',
+    status: 'integrated',
+    endpoint: 'GET /rainfall/metrics',
     expects:
-      'Held-out MAE and RMSE, the naive-persistence baseline they are compared against, the split boundaries, and the evaluated row count.',
-    blockedBy:
-      'No model has been trained, so no evaluation metrics exist. ml/evaluate.py implements MAE/RMSE against a persistence baseline, but it has never been run on real data.',
+      'Held-out MAE/RMSE and per-regime (dry/wet/heavy) metrics for the serving model (Experiment 6), plus the same for the prior formulation (Experiment 5) for comparison — Experiment 6 has lower test MAE but higher test RMSE, so it is explicitly not presented as universally better.',
     phase: 'Phase 4',
   },
 
   'rainfall.featureImportance': {
     id: 'rainfall.featureImportance',
     label: 'Rainfall feature importance',
-    status: 'not-implemented',
-    endpoint: 'GET /models/rainfall/feature-importance',
+    status: 'integrated',
+    endpoint: 'GET /rainfall/feature-importance?importance_type={weight|gain|cover}',
     expects:
-      'Ranked { feature, importance } pairs for the 23 feature columns, with the importance measure named (gain / weight / cover).',
-    blockedBy:
-      'Feature importance is a property of a fitted booster. No booster has been fitted yet.',
+      'Ranked { feature, importance } pairs per stage (occurrence / amount) of the two-stage model, with the importance measure named.',
+    phase: 'Phase 4',
+  },
+
+  'rainfall.scenario': {
+    id: 'rainfall.scenario',
+    label: 'Rainfall model What-If',
+    status: 'integrated',
+    endpoint: 'POST /rainfall/scenario',
+    expects:
+      'Given a baseline and a perturbed 7-day rainfall observation window for the same forecast date, returns both predictions from the SAME persisted model plus absolute/percent change. This is inference-time sensitivity analysis, not causal modelling and not a flood-hazard simulation — see the "flood-hazard What-If" section below, which remains genuinely blocked.',
     phase: 'Phase 4',
   },
 

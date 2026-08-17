@@ -128,3 +128,168 @@ export interface TwinState {
   /** Client-side receipt time — the payload carries no server timestamp. */
   retrievedAt: string;
 }
+
+// ---------------------------------------------------------------------------
+// Rainfall inference — GET /timeseries/{variable}, GET /rainfall/prediction,
+// GET /rainfall/metrics, GET /rainfall/feature-importance,
+// POST /rainfall/scenario. Source of truth: backend/app/rainfall.py ->
+// backend/app/schemas.py -> ml/inference.py.
+// ---------------------------------------------------------------------------
+
+export interface RawTimeseriesPoint {
+  date: string;
+  value: number;
+}
+
+export interface RawTimeseriesResponse {
+  variable: string;
+  unit_of_measure: string | null;
+  source_timeseries: string;
+  from_date: string;
+  to_date: string;
+  count: number;
+  observations: RawTimeseriesPoint[];
+}
+
+export interface RawRainfallPrediction {
+  prediction_mm: number;
+  unit: string;
+  forecast_date: string;
+  /** Only present on GET /rainfall/prediction, not on a scenario leg. */
+  last_observed_date: string | null;
+  is_real_time: boolean | null;
+  model_run_id: string;
+  model_experiment: string;
+  model_type: string;
+  wet_probability: number | null;
+  decision_threshold: number | null;
+  feature_vector: Record<string, number>;
+  state_type: string;
+}
+
+export interface RawTestMetrics {
+  mae: number;
+  rmse: number;
+  n: number;
+}
+
+export interface RawModelMetricsSummary {
+  run_id: string;
+  experiment: string;
+  test_metrics: RawTestMetrics;
+  /** Per-regime breakdown (dry/wet/heavy/...); shape varies, passed through. */
+  test_segmented_metrics: Record<string, unknown> | null;
+  test_date_range: [string, string] | null;
+  n_train: number | null;
+  n_val: number | null;
+  n_test: number | null;
+}
+
+export interface RawRainfallMetricsResponse {
+  primary: RawModelMetricsSummary;
+  /** The nearest prior experiment, for the "not universally better" comparison. */
+  compare_to: RawModelMetricsSummary | null;
+  note: string;
+}
+
+export interface RawFeatureImportanceResponse {
+  model_run_id: string;
+  model_experiment: string;
+  importance_type: string;
+  stage1_occurrence: Record<string, number> | null;
+  stage2_amount: Record<string, number> | null;
+  features: Record<string, number> | null;
+}
+
+export interface ScenarioRequestBody {
+  forecast_date: string;
+  baseline_observations: number[];
+  scenario_observations: number[];
+}
+
+export interface RawScenarioResponse {
+  baseline: RawRainfallPrediction;
+  scenario: RawRainfallPrediction;
+  absolute_change_mm: number;
+  /** null when the baseline prediction is 0mm — % change is undefined there. */
+  percent_change: number | null;
+  model_run_id: string;
+  model_experiment: string;
+  is_causal: boolean;
+  label: string;
+}
+
+// ---- Parsed shapes ----
+
+export interface TimeseriesObservation {
+  date: string;
+  value: number;
+}
+
+export interface ObservedTimeseries {
+  variable: string;
+  unitOfMeasure: string | null;
+  sourceTimeseries: string;
+  fromDate: string;
+  toDate: string;
+  count: number;
+  observations: TimeseriesObservation[];
+}
+
+export interface RainfallPrediction {
+  predictionMm: number;
+  unit: string;
+  forecastDate: string;
+  lastObservedDate: string | null;
+  isRealTime: boolean | null;
+  modelRunId: string;
+  modelExperiment: string;
+  modelType: string;
+  wetProbability: number | null;
+  decisionThreshold: number | null;
+  featureVector: Record<string, number>;
+  stateType: string;
+}
+
+export interface TestMetrics {
+  mae: number;
+  rmse: number;
+  n: number;
+}
+
+export interface ModelMetricsSummary {
+  runId: string;
+  experiment: string;
+  testMetrics: TestMetrics;
+  testSegmentedMetrics: Record<string, unknown> | null;
+  testDateRange: [string, string] | null;
+  nTrain: number | null;
+  nVal: number | null;
+  nTest: number | null;
+}
+
+export interface RainfallMetrics {
+  primary: ModelMetricsSummary;
+  compareTo: ModelMetricsSummary | null;
+  note: string;
+}
+
+export interface FeatureImportance {
+  modelRunId: string;
+  modelExperiment: string;
+  importanceType: string;
+  stage1Occurrence: Record<string, number> | null;
+  stage2Amount: Record<string, number> | null;
+  features: Record<string, number> | null;
+}
+
+export interface ScenarioResult {
+  baseline: RainfallPrediction;
+  scenario: RainfallPrediction;
+  absoluteChangeMm: number;
+  percentChange: number | null;
+  modelRunId: string;
+  modelExperiment: string;
+  isCausal: boolean;
+  label: string;
+}

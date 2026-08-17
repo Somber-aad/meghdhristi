@@ -14,9 +14,21 @@ import type { Geometry } from 'geojson';
 import { ApiError } from './errors';
 import type {
   BBox,
+  FeatureImportance,
+  ModelMetricsSummary,
+  ObservedTimeseries,
+  RainfallMetrics,
+  RainfallPrediction,
+  RawFeatureImportanceResponse,
+  RawModelMetricsSummary,
+  RawRainfallMetricsResponse,
+  RawRainfallPrediction,
+  RawScenarioResponse,
   RawSpatialUnit,
   RawStateRecord,
+  RawTimeseriesResponse,
   RawTwinStateResponse,
+  ScenarioResult,
   SpatialUnit,
   StateRecord,
   StateStatus,
@@ -72,6 +84,26 @@ function optionalNumber(value: unknown, field: string): number | null {
     malformed(`Expected "${field}" to be a finite number or null.`);
   }
   return value;
+}
+
+function requireNumber(value: unknown, field: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    malformed(`Expected "${field}" to be a finite number, got ${typeof value}.`);
+  }
+  return value;
+}
+
+function optionalRecordOfNumbers(
+  value: unknown,
+  field: string,
+): Record<string, number> | null {
+  if (value === null || value === undefined) return null;
+  if (!isRecord(value)) malformed(`Expected "${field}" to be an object or null.`);
+  const out: Record<string, number> = {};
+  for (const [key, v] of Object.entries(value)) {
+    out[key] = requireNumber(v, `${field}.${key}`);
+  }
+  return out;
 }
 
 /**
@@ -209,5 +241,120 @@ export function parseTwinState(payload: unknown): TwinState {
     ),
     variables,
     retrievedAt: new Date().toISOString(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Rainfall inference parsers
+// ---------------------------------------------------------------------------
+
+export function parseObservedTimeseries(payload: unknown): ObservedTimeseries {
+  if (!isRecord(payload)) malformed('Timeseries response was not a JSON object.');
+  const raw = payload as unknown as RawTimeseriesResponse;
+
+  if (!Array.isArray(raw.observations)) {
+    malformed('"observations" is missing or not an array.');
+  }
+
+  return {
+    variable: requireString(raw.variable, 'variable'),
+    unitOfMeasure: optionalString(raw.unit_of_measure, 'unit_of_measure'),
+    sourceTimeseries: requireString(raw.source_timeseries, 'source_timeseries'),
+    fromDate: requireString(raw.from_date, 'from_date'),
+    toDate: requireString(raw.to_date, 'to_date'),
+    count: requireNumber(raw.count, 'count'),
+    observations: raw.observations.map((point, i) => ({
+      date: requireString(point.date, `observations[${i}].date`),
+      value: requireNumber(point.value, `observations[${i}].value`),
+    })),
+  };
+}
+
+export function parseRainfallPrediction(raw: unknown): RainfallPrediction {
+  if (!isRecord(raw)) malformed('Rainfall prediction response was not a JSON object.');
+  const p = raw as unknown as RawRainfallPrediction;
+
+  if (!isRecord(p.feature_vector)) {
+    malformed('"feature_vector" is missing or not an object.');
+  }
+
+  return {
+    predictionMm: requireNumber(p.prediction_mm, 'prediction_mm'),
+    unit: requireString(p.unit, 'unit'),
+    forecastDate: requireString(p.forecast_date, 'forecast_date'),
+    lastObservedDate: optionalString(p.last_observed_date, 'last_observed_date'),
+    isRealTime: p.is_real_time ?? null,
+    modelRunId: requireString(p.model_run_id, 'model_run_id'),
+    modelExperiment: requireString(p.model_experiment, 'model_experiment'),
+    modelType: requireString(p.model_type, 'model_type'),
+    wetProbability: optionalNumber(p.wet_probability, 'wet_probability'),
+    decisionThreshold: optionalNumber(p.decision_threshold, 'decision_threshold'),
+    featureVector: optionalRecordOfNumbers(p.feature_vector, 'feature_vector') ?? {},
+    stateType: requireString(p.state_type, 'state_type'),
+  };
+}
+
+function parseModelMetricsSummary(raw: unknown, field: string): ModelMetricsSummary {
+  if (!isRecord(raw)) malformed(`"${field}" is missing or not an object.`);
+  const m = raw as unknown as RawModelMetricsSummary;
+
+  if (!isRecord(m.test_metrics)) {
+    malformed(`"${field}.test_metrics" is missing or not an object.`);
+  }
+
+  return {
+    runId: requireString(m.run_id, `${field}.run_id`),
+    experiment: requireString(m.experiment, `${field}.experiment`),
+    testMetrics: {
+      mae: requireNumber(m.test_metrics.mae, `${field}.test_metrics.mae`),
+      rmse: requireNumber(m.test_metrics.rmse, `${field}.test_metrics.rmse`),
+      n: requireNumber(m.test_metrics.n, `${field}.test_metrics.n`),
+    },
+    testSegmentedMetrics: m.test_segmented_metrics ?? null,
+    testDateRange: m.test_date_range ?? null,
+    nTrain: optionalNumber(m.n_train, `${field}.n_train`),
+    nVal: optionalNumber(m.n_val, `${field}.n_val`),
+    nTest: optionalNumber(m.n_test, `${field}.n_test`),
+  };
+}
+
+export function parseRainfallMetrics(payload: unknown): RainfallMetrics {
+  if (!isRecord(payload)) malformed('Rainfall metrics response was not a JSON object.');
+  const raw = payload as unknown as RawRainfallMetricsResponse;
+
+  return {
+    primary: parseModelMetricsSummary(raw.primary, 'primary'),
+    compareTo: raw.compare_to ? parseModelMetricsSummary(raw.compare_to, 'compare_to') : null,
+    note: requireString(raw.note, 'note'),
+  };
+}
+
+export function parseFeatureImportance(payload: unknown): FeatureImportance {
+  if (!isRecord(payload)) malformed('Feature importance response was not a JSON object.');
+  const raw = payload as unknown as RawFeatureImportanceResponse;
+
+  return {
+    modelRunId: requireString(raw.model_run_id, 'model_run_id'),
+    modelExperiment: requireString(raw.model_experiment, 'model_experiment'),
+    importanceType: requireString(raw.importance_type, 'importance_type'),
+    stage1Occurrence: optionalRecordOfNumbers(raw.stage1_occurrence, 'stage1_occurrence'),
+    stage2Amount: optionalRecordOfNumbers(raw.stage2_amount, 'stage2_amount'),
+    features: optionalRecordOfNumbers(raw.features, 'features'),
+  };
+}
+
+export function parseScenarioResult(payload: unknown): ScenarioResult {
+  if (!isRecord(payload)) malformed('Scenario response was not a JSON object.');
+  const raw = payload as unknown as RawScenarioResponse;
+
+  return {
+    baseline: parseRainfallPrediction(raw.baseline),
+    scenario: parseRainfallPrediction(raw.scenario),
+    absoluteChangeMm: requireNumber(raw.absolute_change_mm, 'absolute_change_mm'),
+    percentChange: optionalNumber(raw.percent_change, 'percent_change'),
+    modelRunId: requireString(raw.model_run_id, 'model_run_id'),
+    modelExperiment: requireString(raw.model_experiment, 'model_experiment'),
+    isCausal: Boolean(raw.is_causal),
+    label: requireString(raw.label, 'label'),
   };
 }

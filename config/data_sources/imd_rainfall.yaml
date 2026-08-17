@@ -12,7 +12,7 @@ access_method: "automated form POST (year -> RF25.php), see 2026-08-14 notes bel
 auth_required: false
 auth_env_var: ""
 geographic_coverage: "6.5-38.5N, 66.5-100.0E — includes Mumbai"
-historical_availability: "1901-2024 (real files on disk: 2023, 2024)"
+historical_availability: "1901-2025 confirmed live (source form's own year dropdown); real files on disk: 2001-2024 (24 years)"
 status: "in-use"
 enabled: false
 provider_module: ""
@@ -49,6 +49,24 @@ notes: >
   way and validated against the same structural rules as the 2024 file.
   Not yet processed into rainfall.csv (multi-year preparation is a
   separate, deliberately deferred step — see docs/DEVELOPMENT_LOG.md).
+
+  Historical expansion (2026-08-15, "Experiment 4"): 22 more years
+  (2001-2022) acquired the same way, sequentially, zero failures. The
+  source form's own year dropdown was read live and confirmed to offer
+  1901-2025; three probe years (1901, 1950, 1975) were downloaded and
+  structurally validated to confirm the pipeline is not limited to the
+  modern era — the RF25 product is a complete homogenized grid for its
+  whole advertised span. 2001 was chosen as the practical session cutoff
+  (not a technical one); going further back needs only more files, no
+  code change. 2025 was deliberately NOT acquired, preserved as a future
+  genuinely-unseen evaluation year. Combined via
+  preparation.pipelines.prepare_imd_rainfall.run_multi_year() into
+  data/processed/timeseries/rainfall_historical/rainfall.csv (a NEW
+  path — data/processed/timeseries/rainfall.csv, which Experiments 1-3
+  depend on, was deliberately left untouched): 8766 days, 2001-01-01 to
+  2024-12-31, 0 gaps/duplicates/missing values. See docs/ML_BASELINE.md
+  "Experiment 4" for full coverage/quality figures and the proposed next
+  train/val/test design.
 
 output:
   raw_subdir: "imd_rainfall"

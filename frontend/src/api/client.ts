@@ -100,3 +100,67 @@ export async function getJson(
     });
   }
 }
+
+/**
+ * Perform a POST with a JSON body and return the decoded JSON body as
+ * `unknown`. Same timeout/abort/error-mapping behaviour as `getJson`.
+ */
+export async function postJson(
+  path: string,
+  body: unknown,
+  options: RequestOptions = {},
+): Promise<unknown> {
+  const timeoutMs = options.timeoutMs ?? API_TIMEOUT_MS;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort('timeout'), timeoutMs);
+
+  const onExternalAbort = () => controller.abort('external');
+  options.signal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path), {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+  } catch (cause) {
+    if (controller.signal.aborted) {
+      if (options.signal?.aborted) {
+        throw new ApiError('aborted', 'Request cancelled', { cause });
+      }
+      throw new ApiError(
+        'timeout',
+        `No response from the backend within ${timeoutMs}ms.`,
+        { cause },
+      );
+    }
+    throw new ApiError(
+      'network',
+      'Could not reach the backend API. Is the FastAPI server running?',
+      { cause },
+    );
+  } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener('abort', onExternalAbort);
+  }
+
+  if (!response.ok) {
+    const detail = await readErrorDetail(response);
+    throw new ApiError(
+      response.status === 404 ? 'not-found' : 'http',
+      detail ?? `Backend responded with HTTP ${response.status}.`,
+      { status: response.status, detail },
+    );
+  }
+
+  try {
+    return (await response.json()) as unknown;
+  } catch (cause) {
+    throw new ApiError('malformed', 'Backend response was not valid JSON.', {
+      status: response.status,
+      cause,
+    });
+  }
+}

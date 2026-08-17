@@ -1,6 +1,85 @@
 # Current State
 
-**Phase: 4 — Baseline ML (PARTIAL / 2023–2024 dataset + feature matrix built, training deliberately NOT yet run)**
+**Phase: Greater Mumbai prototype integration (current) — XGBoost → FastAPI → Digital Twin → frontend → What-If, first demonstrable vertical slice**
+
+The rest of this file (below) predates this integration work and is stale
+in places — e.g. it still says "no model has been trained." It is kept
+for history rather than rewritten; this section is authoritative for the
+integration layer.
+
+## Established (Greater Mumbai prototype integration)
+
+Experiments 1–6 (`ml/pipeline.py`, `ml/two_stage.py`, persisted artifacts
+under `data/processed/models/rainfall/`) are complete and were **not**
+modified by this phase. The serving model is **Experiment 6**
+(`experiment_6_log_amount_stage2`, two-stage: XGBoost occurrence gate +
+log1p-transformed amount regressor). Experiment 6 is **not universally
+better** than Experiment 5 — on the recorded held-out test window (1096
+days, 2022–2024) it has lower MAE (5.4938 vs 5.6648mm) but higher RMSE
+(16.1039 vs 14.9988mm); both are surfaced together by `GET
+/rainfall/metrics` rather than presenting one as simply superior.
+
+- **`ml/inference.py`** (new): loads a persisted model artifact
+  read-only (never retrains), validates inputs, rejects insufficient
+  history, and is deterministic. Added this phase: `latest_source_observations()`
+  / `predict_latest()` (the "current" T+1 prediction — the day after the
+  model's own recorded source series ends, 2025-01-01 for the current
+  artifact, since the series ends 2024-12-31 — **explicitly labelled
+  `is_real_time: false`, never described as live**), and `run_scenario()`
+  (What-If: runs the same persisted model on a baseline and a
+  user-perturbed 7-day observation window, returns both predictions plus
+  absolute/percent change, labelled non-causal). 41 tests in
+  `ml/tests/test_inference.py`.
+- **`backend/app/rainfall.py` + `backend/app/schemas.py`** (new): typed
+  FastAPI routes — `GET /timeseries/{variable}` (observed history from
+  the canonical `data/processed/timeseries/*.csv` contract), `GET
+  /rainfall/prediction`, `GET /rainfall/metrics` (Experiment 6 +
+  Experiment 5 comparison), `GET /rainfall/feature-importance`, `POST
+  /rainfall/scenario`. `GET /twin/state` and `GET /twin/state/{unit_id}`
+  are unchanged. Blocked/unsupported inputs return real HTTP errors
+  (404/422/503) — nothing is silently substituted. 21 integration tests
+  in `backend/tests/test_rainfall_routes.py` (FastAPI `TestClient`,
+  in-process, no live server required).
+- **`digital_twin/predictions.py`** (new): maps an `ml.inference`
+  prediction dict onto the Twin's `StateRecord` contract
+  (`state_type=predicted`, full model/run provenance). Deliberately
+  **not wired to a live write path**: the Twin's "latest state" is keyed
+  by `(unit_id, variable)` with no `state_type` dimension, so publishing
+  a prediction under the same `rainfall` variable name the
+  observed/pending marker already occupies would silently replace it in
+  `get_full_twin_state()` — the exact "never overwrite observed with
+  predicted" failure this module exists to avoid. This is demonstrated
+  by a real test
+  (`test_publishing_a_prediction_under_the_SAME_variable_name_as_observed_replaces_it_in_the_latest_view`),
+  not just documented in prose. Giving predictions their own variable
+  name would extend `digital_twin.models.APPROVED_VARIABLES`, which its
+  own comment marks as requiring explicit project-owner approval — left
+  as an open decision rather than made unilaterally. 5 tests in
+  `digital_twin/tests/test_predictions.py`.
+- **Frontend** (`frontend/`, brought over from the `frontend` branch,
+  where it already existed as a React 19 + TypeScript + Vite + Leaflet +
+  Plotly + TanStack Query app with an honest "capability registry"
+  pattern — see `frontend/src/api/capabilities.ts`): five capabilities
+  flipped from `not-implemented` to `integrated`
+  (`timeseries.observed`, `rainfall.prediction`, `rainfall.modelMetrics`,
+  `rainfall.featureImportance`, and a new `rainfall.scenario`), backed by
+  new `frontend/src/api/rainfall.ts` + typed parsers + `frontend/src/hooks/useRainfall.ts`.
+  `RainfallPage.tsx` now renders real observed history, the current
+  prediction, metrics, and feature importance. `ScenariosPage.tsx` gained
+  a genuine rainfall-model What-If form; its existing honest
+  flood-hazard-blocked section is preserved unchanged — that capability
+  (`scenario.simulate`) genuinely still does not exist and is not
+  conflated with the rainfall-model one.
+- **Verified end-to-end**: `uvicorn backend.app.main:app` +
+  `npm run dev` through the real Vite dev-server proxy
+  (`VITE_BACKEND_ORIGIN` → the FastAPI origin), all five new routes plus
+  the existing Twin routes reachable at `/api/...` exactly as the
+  browser would call them.
+- **Not implemented this phase** (unchanged/out of scope, per the task
+  boundary): CNN/TFT, Maharashtra spatial modelling, INSAT integration,
+  real-time ingestion, flood-hazard/risk modelling. The rainfall model's
+  source data ends 2024-12-31; nothing in this phase claims real-time
+  behaviour anywhere in the API or UI.
 
 ## Established (Phase 4 — 24-month historical acquisition + 2023–2024 ML dataset)
 

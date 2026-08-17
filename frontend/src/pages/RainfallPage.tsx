@@ -1,28 +1,30 @@
 /**
  * Rainfall page.
  *
- * HONEST STATE: Three separate capabilities feed this page; all three are
- * `not-implemented`. The page surfaces the real reason each is missing using
- * the capability registry + StateBlock, rather than fabricating a chart.
- *
- * What IS available (from twin.state):
- *   - rainfall variable latest status/value (observed latest from Digital Twin)
- *
- * What is NOT available yet:
- *   - timeseries.observed  — data exists on disk but no HTTP route serves it
- *   - rainfall.prediction  — XGBoost model has not been trained
- *   - rainfall.modelMetrics / featureImportance — no model = no metrics
+ * Combines the Digital Twin's latest-observed rainfall status with the
+ * real backend/app/rainfall.py routes: observed time series, the current
+ * T+1 prediction, held-out metrics, and feature importance for the
+ * persisted Experiment 6 model. Nothing here fabricates a chart or a
+ * number — every StateBlock still fires honestly on loading/error.
  */
 
 import { useTwinState, selectVariable } from '@/hooks/useTwinState';
 import { useCapability } from '@/hooks/useCapability';
+import {
+  useFeatureImportance,
+  useRainfallMetrics,
+  useRainfallPrediction,
+  useTimeseries,
+} from '@/hooks/useRainfall';
 import { resolveViewState, viewStateFromRecordStatus } from '@/lib/viewState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { MetricCard } from '@/components/ui/MetricCard';
 import { StateBlock } from '@/components/ui/StateBlock';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import { formatDate } from '@/lib/format';
+import { DataTable, type Column } from '@/components/ui/DataTable';
+import { TimeSeriesChart, type ChartSeries } from '@/components/charts/TimeSeriesChart';
+import { formatDate, formatValue } from '@/lib/format';
 import styles from './RainfallPage.module.css';
 
 export function RainfallPage() {
@@ -43,11 +45,62 @@ export function RainfallPage() {
         ? 'error'
         : 'unavailable';
 
-  // Capability descriptors for not-yet-implemented features.
   const tsCap = useCapability('timeseries.observed');
   const predCap = useCapability('rainfall.prediction');
   const metricsCap = useCapability('rainfall.modelMetrics');
   const importanceCap = useCapability('rainfall.featureImportance');
+
+  const timeseriesQuery = useTimeseries('rainfall');
+  const predictionQuery = useRainfallPrediction();
+  const metricsQuery = useRainfallMetrics();
+  const importanceQuery = useFeatureImportance('gain');
+
+  const chartSeries: ChartSeries[] = timeseriesQuery.data
+    ? [
+        {
+          id: 'rainfall-observed',
+          name: 'Observed rainfall',
+          kind: 'observed',
+          points: timeseriesQuery.data.observations.map((o) => ({ date: o.date, value: o.value })),
+        },
+        ...(predictionQuery.data
+          ? [
+              {
+                id: 'rainfall-predicted',
+                name: 'T+1 prediction',
+                kind: 'predicted' as const,
+                points: [{ date: predictionQuery.data.forecastDate, value: predictionQuery.data.predictionMm }],
+              },
+            ]
+          : []),
+      ]
+    : [];
+
+  const importanceRows = importanceQuery.data
+    ? [
+        ...Object.entries(importanceQuery.data.stage1Occurrence ?? {}).map(([feature, importance]) => ({
+          stage: 'Stage 1 (occurrence)',
+          feature,
+          importance,
+        })),
+        ...Object.entries(importanceQuery.data.stage2Amount ?? {}).map(([feature, importance]) => ({
+          stage: 'Stage 2 (amount)',
+          feature,
+          importance,
+        })),
+      ].sort((a, b) => b.importance - a.importance)
+    : [];
+
+  const IMPORTANCE_COLUMNS: Column<(typeof importanceRows)[number]>[] = [
+    { key: 'stage', header: 'Stage', render: (row) => row.stage },
+    { key: 'feature', header: 'Feature', render: (row) => <span className="mono">{row.feature}</span> },
+    {
+      key: 'importance',
+      header: 'Importance (gain)',
+      numeric: true,
+      render: (row) => formatValue(row.importance, { decimals: 2 }),
+    },
+  ];
 
   return (
     <div className={styles.page}>
@@ -55,16 +108,15 @@ export function RainfallPage() {
         title="Rainfall"
         description={
           <>
-            Observed and predicted rainfall for the Greater Mumbai AOI.
-            Historical climate data covers{' '}
-            <strong>2023-01-01 → 2024-12-31</strong> (731 daily records).
+            Observed and predicted rainfall for the Greater Mumbai AOI. Historical climate data covers{' '}
+            <strong>2023-01-01 → 2024-12-31</strong> (731 daily records). The T+1 prediction below is served from a
+            historical dataset ending 2024-12-31 — <strong>not a real-time forecast</strong>.
           </>
         }
         actions={
-          <StatusBadge
-            state="unavailable"
-            label="Prediction unavailable"
-          />
+          predictionQuery.data && (
+            <StatusBadge state="success" label={`Prediction: ${predictionQuery.data.forecastDate}`} />
+          )
         }
       />
 
@@ -122,92 +174,153 @@ export function RainfallPage() {
         </div>
       </section>
 
-      {/* Observed time series — not yet served over HTTP */}
+      {/* Observed time series */}
       <section className={styles.section}>
         <h2 className={styles.sectionTitle}>Observed Time Series</h2>
         <Card
           title={tsCap.descriptor.label}
-          action={<StatusBadge state={tsCap.state} size="sm" />}
+          action={<StatusBadge state={timeseriesQuery.isPending ? 'loading' : timeseriesQuery.isError ? 'error' : 'success'} size="sm" />}
         >
-          <StateBlock
-            state="unavailable"
-            title="Historical time series not yet served"
-            message={
-              <>
-                <p>
-                  The unified Greater Mumbai daily dataset (731 rows, 2023-01-01 to
-                  2024-12-31) exists on disk and has no missing calendar dates.
-                  However, no HTTP endpoint currently serves the per-day history.
-                </p>
-                <p>
-                  The Digital Twin state engine stores only the <em>latest</em> record
-                  per variable, not history. A dedicated{' '}
-                  <code>/timeseries/&#123;variable&#125;</code> route is required.
-                </p>
-              </>
-            }
-            capability={tsCap.descriptor}
-            size="lg"
-          />
+          {timeseriesQuery.isPending && (
+            <StateBlock state="loading" title="Loading observed rainfall history…" size="lg" />
+          )}
+          {timeseriesQuery.isError && (
+            <StateBlock
+              state="error"
+              title="Could not load observed rainfall history"
+              error={timeseriesQuery.error}
+              onRetry={() => void timeseriesQuery.refetch()}
+              size="lg"
+            />
+          )}
+          {timeseriesQuery.data && (
+            <TimeSeriesChart series={chartSeries} yTitle="Rainfall (mm)" height={320} />
+          )}
         </Card>
       </section>
 
-      {/* Rainfall prediction — model not trained */}
+      {/* Rainfall prediction */}
       <section className={styles.section}>
         <h2 className={styles.sectionTitle}>Rainfall Prediction</h2>
         <div className={styles.twoCol}>
           <Card
             title={predCap.descriptor.label}
-            action={<StatusBadge state={predCap.state} size="sm" />}
+            action={<StatusBadge state={predictionQuery.isPending ? 'loading' : predictionQuery.isError ? 'error' : 'success'} size="sm" />}
           >
-            <StateBlock
-              state="unavailable"
-              title="No trained model"
-              message={
-                <>
-                  <p>
-                    The supervised feature matrix is complete and leakage-tested
-                    (723 rows, 2023-01-08 to 2024-12-30, 23 features,{' '}
-                    <code>target_rainfall_t1</code>). However, XGBoost training has not
-                    been run and no model artifact exists.
-                  </p>
-                  <p>
-                    No prediction can be served because none has been produced. Once
-                    training runs and <code>ml/pipeline.py</code> writes a booster
-                    artifact, a serving endpoint can be built.
-                  </p>
-                </>
-              }
-              capability={predCap.descriptor}
-              size="lg"
-            />
+            {predictionQuery.isPending && (
+              <StateBlock state="loading" title="Computing current T+1 prediction…" size="lg" />
+            )}
+            {predictionQuery.isError && (
+              <StateBlock
+                state="error"
+                title="Could not load the prediction"
+                error={predictionQuery.error}
+                onRetry={() => void predictionQuery.refetch()}
+                size="lg"
+              />
+            )}
+            {predictionQuery.data && (
+              <div>
+                <p className="tabular" style={{ fontSize: 'var(--text-2xl)', fontWeight: 700, margin: '0 0 var(--space-3)' }}>
+                  {formatValue(predictionQuery.data.predictionMm)} mm
+                </p>
+                <dl className={styles.coverageList}>
+                  <div className={styles.coverageRow}>
+                    <dt>Forecast date (T+1)</dt>
+                    <dd>{predictionQuery.data.forecastDate}</dd>
+                  </div>
+                  <div className={styles.coverageRow}>
+                    <dt>Last observed date</dt>
+                    <dd>{predictionQuery.data.lastObservedDate ?? '—'}</dd>
+                  </div>
+                  <div className={styles.coverageRow}>
+                    <dt>Real-time?</dt>
+                    <dd>No — historical dataset extrapolation</dd>
+                  </div>
+                  <div className={styles.coverageRow}>
+                    <dt>Model</dt>
+                    <dd className="mono">{predictionQuery.data.modelExperiment}</dd>
+                  </div>
+                  <div className={styles.coverageRow}>
+                    <dt>Run ID</dt>
+                    <dd className="mono">{predictionQuery.data.modelRunId}</dd>
+                  </div>
+                  {predictionQuery.data.wetProbability !== null && (
+                    <div className={styles.coverageRow}>
+                      <dt>Wet-day probability</dt>
+                      <dd className="tabular">{formatValue(predictionQuery.data.wetProbability, { decimals: 3 })}</dd>
+                    </div>
+                  )}
+                </dl>
+              </div>
+            )}
           </Card>
 
           <div className={styles.metricsCol}>
             <Card
               title={metricsCap.descriptor.label}
-              action={<StatusBadge state={metricsCap.state} size="sm" />}
+              action={<StatusBadge state={metricsQuery.isPending ? 'loading' : metricsQuery.isError ? 'error' : 'success'} size="sm" />}
             >
-              <StateBlock
-                state="unavailable"
-                title="No model metrics"
-                message="ml/evaluate.py implements MAE/RMSE against a persistence baseline but has never been run on real data. No model has been trained."
-                capability={metricsCap.descriptor}
-                size="md"
-              />
+              {metricsQuery.isPending && <StateBlock state="loading" title="Loading model metrics…" size="md" />}
+              {metricsQuery.isError && (
+                <StateBlock
+                  state="error"
+                  title="Could not load model metrics"
+                  error={metricsQuery.error}
+                  onRetry={() => void metricsQuery.refetch()}
+                  size="md"
+                />
+              )}
+              {metricsQuery.data && (
+                <div>
+                  <dl className={styles.coverageList}>
+                    <div className={styles.coverageRow}>
+                      <dt>MAE (test)</dt>
+                      <dd className="tabular">{formatValue(metricsQuery.data.primary.testMetrics.mae)} mm</dd>
+                    </div>
+                    <div className={styles.coverageRow}>
+                      <dt>RMSE (test)</dt>
+                      <dd className="tabular">{formatValue(metricsQuery.data.primary.testMetrics.rmse)} mm</dd>
+                    </div>
+                    <div className={styles.coverageRow}>
+                      <dt>Test rows</dt>
+                      <dd className="tabular">{metricsQuery.data.primary.testMetrics.n}</dd>
+                    </div>
+                    {metricsQuery.data.compareTo && (
+                      <>
+                        <div className={styles.coverageRow}>
+                          <dt>{metricsQuery.data.compareTo.experiment} MAE</dt>
+                          <dd className="tabular">{formatValue(metricsQuery.data.compareTo.testMetrics.mae)} mm</dd>
+                        </div>
+                        <div className={styles.coverageRow}>
+                          <dt>{metricsQuery.data.compareTo.experiment} RMSE</dt>
+                          <dd className="tabular">{formatValue(metricsQuery.data.compareTo.testMetrics.rmse)} mm</dd>
+                        </div>
+                      </>
+                    )}
+                  </dl>
+                  <p className={styles.sectionDesc}>{metricsQuery.data.note}</p>
+                </div>
+              )}
             </Card>
 
             <Card
               title={importanceCap.descriptor.label}
-              action={<StatusBadge state={importanceCap.state} size="sm" />}
+              action={<StatusBadge state={importanceQuery.isPending ? 'loading' : importanceQuery.isError ? 'error' : 'success'} size="sm" />}
             >
-              <StateBlock
-                state="unavailable"
-                title="No feature importance"
-                message="Feature importance is a property of a fitted XGBoost booster. No booster has been fitted yet."
-                capability={importanceCap.descriptor}
-                size="md"
-              />
+              {importanceQuery.isPending && <StateBlock state="loading" title="Loading feature importance…" size="md" />}
+              {importanceQuery.isError && (
+                <StateBlock
+                  state="error"
+                  title="Could not load feature importance"
+                  error={importanceQuery.error}
+                  onRetry={() => void importanceQuery.refetch()}
+                  size="md"
+                />
+              )}
+              {importanceQuery.data && (
+                <DataTable columns={IMPORTANCE_COLUMNS} rows={importanceRows} rowKey={(row) => `${row.stage}-${row.feature}`} />
+              )}
             </Card>
           </div>
         </div>

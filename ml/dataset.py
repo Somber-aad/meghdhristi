@@ -27,6 +27,14 @@ from preparation.quality import detect_duplicate_timestamps, missing_value_repor
 
 FORECASTABLE_VARIABLES = ("rainfall", "temperature", "humidity", "soil_moisture")
 
+# Variables that are valid *predictors* but not forecasting targets of
+# this baseline. maximum_temperature is a real prepared daily series
+# (IMD MaxT — see data/processed/timeseries/maximum_temperature.csv.meta.json)
+# but is deliberately absent from FORECASTABLE_VARIABLES: nothing in the
+# project forecasts it, and adding it there would silently widen what
+# `report_status()` and `python -m ml.cli train` accept as a target.
+COVARIATE_VARIABLES = ("rainfall", "temperature", "maximum_temperature", "humidity", "soil_moisture")
+
 TIMESERIES_DIR = Path("data/processed/timeseries")
 
 # Below this many daily observations there isn't enough history to form
@@ -51,7 +59,31 @@ def load_variable_timeseries(variable: str, path: Path = None) -> pd.Series:
             f"'{variable}' is not a supported forecasting variable; "
             f"supported: {sorted(FORECASTABLE_VARIABLES)}"
         )
+    return _load_validated_series(variable, path)
 
+
+def load_covariate_timeseries(variable: str, path: Path = None) -> pd.Series:
+    """Loads a prepared daily series to be used as a PREDICTOR.
+
+    Same file contract and same validation as `load_variable_timeseries`
+    (one shared implementation — `_load_validated_series`); the only
+    difference is the accepted variable set, which additionally allows
+    variables the project never forecasts but does observe, e.g.
+    maximum_temperature.
+    """
+    if variable not in COVARIATE_VARIABLES:
+        raise ValueError(
+            f"'{variable}' is not a supported covariate variable; "
+            f"supported: {sorted(COVARIATE_VARIABLES)}"
+        )
+    return _load_validated_series(variable, path)
+
+
+def _load_validated_series(variable: str, path: Path = None) -> pd.Series:
+    """Shared loader/validator behind both public entry points. Never
+    fabricates or silently repairs data: any contract violation raises
+    DataUnavailableError.
+    """
     path = path or timeseries_path(variable)
     if not path.exists():
         raise DataUnavailableError(
@@ -94,3 +126,68 @@ def load_variable_timeseries(variable: str, path: Path = None) -> pd.Series:
         )
 
     return series
+
+
+def align_daily_series(series_by_name: dict) -> pd.DataFrame:
+    """Aligns several already-validated daily series onto ONE shared
+    calendar, or refuses.
+
+    Alignment is by INTERSECTION of dates, so a multivariate row can only
+    exist where every variable was actually observed. The intersection is
+    then required to be a gapless daily calendar: a lag/shift is
+    positional, so a hole in the middle would silently mis-date every lag
+    that crosses it (the same reasoning as ml/feature_matrix.py's
+    gapless-calendar check).
+
+    Returns a DataFrame indexed by date with one column per input name,
+    in the caller's key order. Raises DataUnavailableError rather than
+    filling, interpolating, or dropping anything silently.
+    """
+    if not series_by_name:
+        raise ValueError("series_by_name must not be empty")
+
+    for name, series in series_by_name.items():
+        if not isinstance(series.index, pd.DatetimeIndex):
+            raise TypeError(f"series '{name}' must have a DatetimeIndex")
+
+    indexes = [pd.DatetimeIndex(s.index) for s in series_by_name.values()]
+    common = indexes[0]
+    for index in indexes[1:]:
+        common = common.intersection(index)
+    common = common.sort_values()
+
+    if len(common) == 0:
+        ranges = {n: (str(s.index.min().date()), str(s.index.max().date()))
+                  for n, s in series_by_name.items()}
+        raise DataUnavailableError(
+            f"no overlapping dates across {sorted(series_by_name)}; per-variable "
+            f"date ranges: {ranges}"
+        )
+
+    expected = pd.date_range(common[0], common[-1], freq="D")
+    if len(common) != len(expected):
+        gaps = expected.difference(common)
+        raise DataUnavailableError(
+            f"the dates common to {sorted(series_by_name)} are not a gapless daily "
+            f"calendar: {len(common)} of {len(expected)} days present between "
+            f"{common[0].date()} and {common[-1].date()}; first missing "
+            f"{[str(d.date()) for d in gaps[:5]]} — a positional lag would silently "
+            "cross the gap and mis-date every feature"
+        )
+
+    frame = pd.DataFrame({name: series.reindex(common) for name, series in series_by_name.items()})
+    frame.index.name = "date"
+
+    if frame.isna().any().any():
+        raise DataUnavailableError(
+            "aligned frame contains missing values after intersection — "
+            "gap-filling is a preparation-stage decision, not made here."
+        )
+
+    if len(frame) < MIN_OBSERVATIONS:
+        raise DataUnavailableError(
+            f"only {len(frame)} dates are common to {sorted(series_by_name)}; need at "
+            f"least {MIN_OBSERVATIONS} for lag features plus a chronological split."
+        )
+
+    return frame

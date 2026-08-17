@@ -89,3 +89,104 @@
   color: var(--text-tertiary);
   flex-shrink: 0;
 }
+
+/* ---- Rainfall model What-If form ---- */
+.scenarioForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.fieldGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: var(--space-3);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.fieldLabel {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.fieldInput {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.fieldInput:focus {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 1px;
+}
+
+.fieldUnit {
+  font-size: var(--text-2xs);
+  color: var(--text-tertiary);
+}
+
+.formActions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.scenarioResult {
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.resultGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--space-4);
+}
+
+.resultCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.resultLabel {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.resultValue {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.changePositive {
+  color: var(--status-error);
+}
+
+.changeNegative {
+  color: var(--status-available);
+}
+
+.scenarioLabel {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  font-style: italic;
+  margin: 0;
+}

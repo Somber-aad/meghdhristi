@@ -7,14 +7,14 @@
 | 0 | Project/context foundation | Complete |
 | 1 | Data ingestion | Complete — see caveats in CURRENT_STATE.md |
 | 2 | Data preparation | Partial — pipeline built/tested; only the study-area boundary had real data to process, see CURRENT_STATE.md |
-| 3 | Digital Twin state engine | **Partial (current)** — real state engine + API working; most variables still pending, see CURRENT_STATE.md |
-| 4 | Baseline ML | **Partial (current)** — pipeline built/tested (synthetic fixtures only). Rainfall baseline is **DATA BLOCKED by measurement** (test window has no rain; 24 months required, 23 files unacquired). Experiment specified in advance; no model trained — see CURRENT_STATE.md |
+| 3 | Digital Twin state engine | Partial — real state engine + API working; most variables still pending, see CURRENT_STATE.md |
+| 4 | Baseline ML | **Partial (current)** — Experiments 1–6 trained on real data (2001–2024 rainfall); Experiment 6 (two-stage, log-amount) is the serving model, not universally better than Experiment 5 (lower MAE, higher RMSE). Served over HTTP via `ml/inference.py` + `backend/app/rainfall.py` — see CURRENT_STATE.md |
 | 5 | Advanced ML | Not started |
 | 6 | Flood hazard engine | Not started |
 | 7 | Risk + population exposure | Not started |
-| 8 | What-if simulation | Not started |
+| 8 | What-if simulation | **Partial (current)** — rainfall-model inference-time sensitivity (`POST /rainfall/scenario`) implemented and non-causal by design. Flood-hazard/risk What-If genuinely still not started (depends on Phases 6–7) |
 | 9 | Validation + explainability | Not started |
-| 10 | Dashboard + integration | Not started |
+| 10 | Dashboard + integration | **Partial (current)** — React frontend (brought from the `frontend` branch) wired to real Digital Twin + rainfall endpoints (Overview, Rainfall, Scenarios pages functional); dataset/model catalogue routes and flood-risk/-events pages remain not-implemented |
 
 ## Historical Data Depth (cross-cutting, not a phase)
 

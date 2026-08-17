@@ -16,7 +16,7 @@ data — see the Population and Soil Moisture sections below.
 |---|---|
 | Config | `imd_rainfall.yaml` |
 | Provider | IMD Pune — "High Spatial Resolution (0.25°×0.25°) Long Period (1901–2024) Daily Gridded Rainfall Data Set over India" (Pai et al. 2014) |
-| Status | **in-use** — a real 2024 file (`RF25_ind2024_rfp25.nc`, CF-1.0 NetCDF-3 Classic, manually acquired) was independently inspected (dimensions/units/missing-value convention verified against the file's own attributes and cross-checked against the official IMD product page) and processed: AOI overlap-weighted mean of the 4 native 0.25° grid cells intersecting Greater Mumbai — `data/processed/timeseries/rainfall.csv`, **366 days**, 2024-01-01 to 2024-12-31, no gaps/duplicates/missing values, 0–~173mm/day range (physically plausible dry-season-then-monsoon pattern). This is the MVP's **primary rainfall source** — the variable the flood-risk pathway actually depends on, and the intended primary ML forecasting target. Automated re-acquisition (`ingestion/providers/imd_rainfall`) is still unimplemented — the file was acquired manually, same gap as ERA5-Land and IMD MaxT. The original access blockers (IMD's server unreachable from the dev sandbox; exact per-year download URL unconfirmed) remain true for *automated* acquisition, documented in `imd_rainfall.yaml`. |
+| Status | **in-use** — `data/processed/timeseries/rainfall.csv` (2023-01-01 → 2024-12-31, **731 days**, no gaps/duplicates/missing values) is the file Experiments 1–3 (`docs/ML_BASELINE.md`) train against and is **never overwritten**. Automated acquisition (`ingestion/providers/imd_rainfall.py`, driven by `ingestion.historical`) is implemented and working — IMD's per-year form endpoint (`RF25.php`) is reachable and requires no login/API key. See "Historical Expansion (Phase — rainfall, 2001–2024)" below for the acquired-but-not-yet-merged-into-`rainfall.csv` expanded record. |
 
 ## Temperature
 
@@ -81,9 +81,60 @@ Old `imd_temperature.yaml` (Phase 1's generic, unverified Max/Min placeholder) r
 | Provider | OpenStreetMap/Nominatim — Mumbai City + Mumbai Suburban district polygons |
 | Status | **verified, ingested, and prepared** — real GeoJSON acquired 2026-08-13, saved to `data/raw/mumbai_boundary_osm/`. Phase 2 validated geometries (0 invalid), dissolved into a single AOI polygon, and computed area = 475.23 km², bbox = [72.7732, 18.8922, 72.9817, 19.2695] (EPSG:4326) — output at `data/processed/study_area/greater_mumbai_boundary.geojson`. Approximates Greater Mumbai/BMC limits via two Census district polygons; not the official BMC municipal jurisdiction line (Survey of India would be authoritative but no working open access was found). Sufficient as the MVP study-area reference and clip mask for all other datasets. |
 
-## Historical Expansion Plan (planned — NOT acquired)
+## Historical Expansion — Rainfall (acquired 2026-08-15, univariate only)
 
-Nothing in this section has been downloaded. It records what a longer
+**Rainfall-only historical expansion is done, real, and validated —
+2001-01-01 → 2024-12-31, 24 calendar years, 0 gaps/duplicates/missing
+values.** This is deliberately narrower than the multivariate "Historical
+Expansion Plan" below (rainfall only, no MaxT/humidity), because the
+ML task that motivated it (a future rainfall-only baseline with more
+wet/extreme-rainfall observations) does not need a multivariate common
+table — see `docs/ML_BASELINE.md`'s "Experiment 4" section.
+
+- **Acquired**: 22 new IMD RF25 yearly NetCDFs (2001–2022; 2023 and 2024
+  already on disk) via `ingestion/providers/imd_rainfall.py`'s automated
+  form-POST download (`ingestion.historical.download_and_validate_imd_year`,
+  called directly, source `imd_rainfall` only — `imd_max_temperature` was
+  deliberately not touched). Each file individually validated (structure,
+  units, calendar-year timestamp span, no all-missing data) before being
+  installed; a metadata sidecar (`.nc.json`) records the real HTTP
+  response facts for every download. Zero download or validation
+  failures across all 22 years.
+- **Every probed year back to 1901 downloads and validates identically**
+  (same ~25.4MB file size, same structure) — the IMD RF25 product is a
+  complete, homogenized grid for its full advertised 1901–2025 span, so
+  the pipeline is not technically limited to 2001. 2001 was chosen as
+  the **practical** cutoff for a single session: ~24 sequential
+  form-POST downloads (~10–80s each) is a reasonable one-time cost
+  against a live government server; the full 125-year span would be
+  ~10x that with no corresponding gain for a first expanded baseline.
+  Going further back (into the pre-1980s / pre-satellite-era gauge
+  network) remains available on request — see `preparation.pipelines.
+  prepare_imd_rainfall.run_multi_year()`, which needs no code change to
+  reach further, only more `RF25_ind<year>_rfp25.nc` files under
+  `data/raw/era5_land_humidity/`.
+- **2025 was deliberately NOT acquired** in this expansion, even though
+  IMD's form offers it — preserved untouched as a candidate genuinely
+  unseen evaluation year for whenever a model is actually selected.
+- **Combined and validated** via the existing (previously untested)
+  `prepare_imd_rainfall.run_multi_year()` — now covered by
+  `preparation/tests/test_prepare_imd_rainfall.py::TestRunMultiYear` (22
+  new tests: gaps, duplicate/overlapping years, an absent calendar year
+  named explicitly, inconsistent AOI grids across years, out-of-order
+  file ordering by each file's own verified TIME coordinate, leap-year
+  boundaries, discovery). Output written to **`data/processed/timeseries/
+  rainfall_historical/rainfall.csv`** — a NEW path, not
+  `data/processed/timeseries/rainfall.csv`, so Experiments 1–3's input
+  and artifacts remain byte-identical and fully reproducible.
+- Full coverage/quality figures: see `docs/ML_BASELINE.md`'s "Experiment
+  4" section and the sidecar
+  `data/processed/timeseries/rainfall_historical/expanded_dataset_report.json`.
+
+## Historical Expansion Plan (multivariate — planned, NOT acquired)
+
+Everything below this line predates the rainfall-only expansion above
+and describes the (still unstarted) MULTIVARIATE expansion — rainfall +
+MaxT + humidity on one common calendar. It records what a longer common
 history would require, so the cost is visible before anyone commits to it.
 
 **The target period is an open project decision.** No target was ever
