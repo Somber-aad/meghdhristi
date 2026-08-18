@@ -6,7 +6,7 @@ invented ahead of the data that backs it. Kept separate from
 request validation and OpenAPI docs, while `ml/inference.py` stays a
 plain-Python, framework-free module usable from the CLI or elsewhere.
 """
-from typing import Optional
+from typing import Optional, Union
 
 from pydantic import BaseModel, Field
 
@@ -105,3 +105,113 @@ class ScenarioResponse(BaseModel):
     model_experiment: str
     is_causal: bool
     label: str
+
+
+class DatasetCatalogEntry(BaseModel):
+    """One discovered dataset. Fields a .meta.json sidecar doesn't record
+    are left null rather than guessed — see backend/app/catalog.py.
+    """
+
+    dataset_id: str
+    path: str
+    variable: Optional[str] = None
+    variable_note: Optional[str] = None
+    source: Optional[str] = None
+    status: str
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    row_count: Optional[int] = None
+    unit_of_measure: Optional[str] = None
+    # None for an AOI-level multi-source daily table (e.g.
+    # mumbai_climate_daily_2023_2024) — it has no native grid resolution
+    # of its own, only the per-source resolutions it was assembled from.
+    native_resolution_deg: Optional[float] = None
+    processing_method: Optional[str] = None
+    provenance_url: Optional[str] = None
+    provenance_dataset: Optional[str] = None
+    metadata_path: Optional[str] = None
+    metadata_available: bool
+    metadata_error: Optional[str] = None
+
+
+class DatasetCatalogResponse(BaseModel):
+    count: int
+    datasets: list[DatasetCatalogEntry]
+
+
+class ModelCatalogEntry(BaseModel):
+    """One discovered persisted model run/artifact. Never written by this
+    catalogue — read-only discovery of what ml/persistence.py already
+    saved. See backend/app/catalog.py.
+    """
+
+    run_id: str
+    variable: str
+    experiment: Optional[str] = None
+    artifact_status: str
+    model_type: Optional[str] = None
+    train_date_range: Optional[list[str]] = None
+    val_date_range: Optional[list[str]] = None
+    test_date_range: Optional[list[str]] = None
+    n_train: Optional[int] = None
+    n_val: Optional[int] = None
+    n_test: Optional[int] = None
+    feature_columns: Optional[list[str]] = None
+    test_mae: Optional[float] = None
+    test_rmse: Optional[float] = None
+    naive_persistence_mae: Optional[float] = None
+    naive_persistence_rmse: Optional[float] = None
+    occurrence_metrics: Optional[dict] = None
+    is_serving_model: bool
+    # A string for single-source experiments, or a dict of
+    # {variable: path} for a multivariate experiment (e.g. Experiment 2)
+    # trained on more than one source series -- reported as recorded,
+    # never collapsed to a single guessed path.
+    source_timeseries: Optional[Union[str, dict]] = None
+    metadata_path: str
+    metadata_error: Optional[str] = None
+
+
+class ModelCatalogResponse(BaseModel):
+    count: int
+    # None if no persisted run currently qualifies as the designated
+    # serving model (see backend/app/rainfall.py's CURRENT_EXPERIMENT_ID) —
+    # never guessed from whichever metric looks best.
+    serving_run_id: Optional[str] = None
+    models: list[ModelCatalogEntry]
+
+
+class TwinObservedSnapshot(BaseModel):
+    state_type: str
+    status: str
+    value: Optional[float] = None
+    unit_of_measure: Optional[str] = None
+    timestamp: Optional[str] = None
+    source: Optional[str] = None
+
+
+class TwinPredictedSnapshot(BaseModel):
+    state_type: str = "predicted"
+    status: str
+    value: float
+    unit_of_measure: str
+    timestamp: str
+    source: str
+    dataset: str
+    processing_version: str
+    model_run_id: str
+    model_experiment: str
+    is_real_time: bool
+    last_observed_date: str
+    source_observation_period: list[str]
+
+
+class TwinPredictionResponse(BaseModel):
+    unit_id: str
+    variable: str
+    # None if the Twin has no state record at all for this variable yet
+    # (should not normally happen for an approved variable post-bootstrap,
+    # but not assumed).
+    observed: Optional[TwinObservedSnapshot] = None
+    predicted: TwinPredictedSnapshot
+    note: str

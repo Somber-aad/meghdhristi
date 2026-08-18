@@ -14,12 +14,20 @@ import type { Geometry } from 'geojson';
 import { ApiError } from './errors';
 import type {
   BBox,
+  DatasetCatalog,
+  DatasetCatalogEntry,
   FeatureImportance,
+  ModelCatalog,
+  ModelCatalogEntry,
   ModelMetricsSummary,
   ObservedTimeseries,
   RainfallMetrics,
   RainfallPrediction,
+  RawDatasetCatalogEntry,
+  RawDatasetCatalogResponse,
   RawFeatureImportanceResponse,
+  RawModelCatalogEntry,
+  RawModelCatalogResponse,
   RawModelMetricsSummary,
   RawRainfallMetricsResponse,
   RawRainfallPrediction,
@@ -27,12 +35,18 @@ import type {
   RawSpatialUnit,
   RawStateRecord,
   RawTimeseriesResponse,
+  RawTwinObservedSnapshot,
+  RawTwinPredictedSnapshot,
+  RawTwinPredictionResponse,
   RawTwinStateResponse,
   ScenarioResult,
   SpatialUnit,
   StateRecord,
   StateStatus,
   StateType,
+  TwinObservedSnapshot,
+  TwinPrediction,
+  TwinPredictedSnapshot,
   TwinState,
 } from './types';
 
@@ -340,6 +354,179 @@ export function parseFeatureImportance(payload: unknown): FeatureImportance {
     stage1Occurrence: optionalRecordOfNumbers(raw.stage1_occurrence, 'stage1_occurrence'),
     stage2Amount: optionalRecordOfNumbers(raw.stage2_amount, 'stage2_amount'),
     features: optionalRecordOfNumbers(raw.features, 'features'),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Catalogue parsers
+// ---------------------------------------------------------------------------
+
+function requireBoolean(value: unknown, field: string): boolean {
+  if (typeof value !== 'boolean') {
+    malformed(`Expected "${field}" to be a boolean, got ${typeof value}.`);
+  }
+  return value;
+}
+
+function optionalStringArray(value: unknown, field: string): string[] | null {
+  if (value === null || value === undefined) return null;
+  if (!Array.isArray(value) || !value.every((v) => typeof v === 'string')) {
+    malformed(`Expected "${field}" to be an array of strings or null.`);
+  }
+  return value as string[];
+}
+
+function optionalDateRange(value: unknown, field: string): [string, string] | null {
+  if (value === null || value === undefined) return null;
+  if (!Array.isArray(value) || value.length !== 2 || !value.every((v) => typeof v === 'string')) {
+    malformed(`Expected "${field}" to be a [start, end] date pair or null.`);
+  }
+  return value as [string, string];
+}
+
+function parseDatasetCatalogEntry(raw: unknown, index: number): DatasetCatalogEntry {
+  if (!isRecord(raw)) malformed(`datasets[${index}] is not an object.`);
+  const d = raw as unknown as RawDatasetCatalogEntry;
+
+  return {
+    datasetId: requireString(d.dataset_id, `datasets[${index}].dataset_id`),
+    path: requireString(d.path, `datasets[${index}].path`),
+    variable: optionalString(d.variable, `datasets[${index}].variable`),
+    variableNote: optionalString(d.variable_note, `datasets[${index}].variable_note`),
+    source: optionalString(d.source, `datasets[${index}].source`),
+    status: requireString(d.status, `datasets[${index}].status`),
+    startDate: optionalString(d.start_date, `datasets[${index}].start_date`),
+    endDate: optionalString(d.end_date, `datasets[${index}].end_date`),
+    rowCount: optionalNumber(d.row_count, `datasets[${index}].row_count`),
+    unitOfMeasure: optionalString(d.unit_of_measure, `datasets[${index}].unit_of_measure`),
+    nativeResolutionDeg: optionalNumber(d.native_resolution_deg, `datasets[${index}].native_resolution_deg`),
+    processingMethod: optionalString(d.processing_method, `datasets[${index}].processing_method`),
+    provenanceUrl: optionalString(d.provenance_url, `datasets[${index}].provenance_url`),
+    provenanceDataset: optionalString(d.provenance_dataset, `datasets[${index}].provenance_dataset`),
+    metadataPath: optionalString(d.metadata_path, `datasets[${index}].metadata_path`),
+    metadataAvailable: requireBoolean(d.metadata_available, `datasets[${index}].metadata_available`),
+    metadataError: optionalString(d.metadata_error, `datasets[${index}].metadata_error`),
+  };
+}
+
+/** Parse `GET /catalog/datasets`. */
+export function parseDatasetCatalog(payload: unknown): DatasetCatalog {
+  if (!isRecord(payload)) malformed('Dataset catalogue response was not a JSON object.');
+  const raw = payload as unknown as RawDatasetCatalogResponse;
+  if (!Array.isArray(raw.datasets)) malformed('"datasets" is missing or not an array.');
+
+  return {
+    count: requireNumber(raw.count, 'count'),
+    datasets: raw.datasets.map(parseDatasetCatalogEntry),
+  };
+}
+
+function parseModelCatalogEntry(raw: unknown, index: number): ModelCatalogEntry {
+  if (!isRecord(raw)) malformed(`models[${index}] is not an object.`);
+  const m = raw as unknown as RawModelCatalogEntry;
+
+  let sourceTimeseries: string | Record<string, string> | null = null;
+  if (typeof m.source_timeseries === 'string') {
+    sourceTimeseries = m.source_timeseries;
+  } else if (isRecord(m.source_timeseries)) {
+    sourceTimeseries = m.source_timeseries as Record<string, string>;
+  } else if (m.source_timeseries !== null && m.source_timeseries !== undefined) {
+    malformed(`models[${index}].source_timeseries must be a string, object, or null.`);
+  }
+
+  return {
+    runId: requireString(m.run_id, `models[${index}].run_id`),
+    variable: requireString(m.variable, `models[${index}].variable`),
+    experiment: optionalString(m.experiment, `models[${index}].experiment`),
+    artifactStatus: requireString(m.artifact_status, `models[${index}].artifact_status`),
+    modelType: optionalString(m.model_type, `models[${index}].model_type`),
+    trainDateRange: optionalDateRange(m.train_date_range, `models[${index}].train_date_range`),
+    valDateRange: optionalDateRange(m.val_date_range, `models[${index}].val_date_range`),
+    testDateRange: optionalDateRange(m.test_date_range, `models[${index}].test_date_range`),
+    nTrain: optionalNumber(m.n_train, `models[${index}].n_train`),
+    nVal: optionalNumber(m.n_val, `models[${index}].n_val`),
+    nTest: optionalNumber(m.n_test, `models[${index}].n_test`),
+    featureColumns: optionalStringArray(m.feature_columns, `models[${index}].feature_columns`),
+    testMae: optionalNumber(m.test_mae, `models[${index}].test_mae`),
+    testRmse: optionalNumber(m.test_rmse, `models[${index}].test_rmse`),
+    naivePersistenceMae: optionalNumber(m.naive_persistence_mae, `models[${index}].naive_persistence_mae`),
+    naivePersistenceRmse: optionalNumber(m.naive_persistence_rmse, `models[${index}].naive_persistence_rmse`),
+    occurrenceMetrics: m.occurrence_metrics ?? null,
+    isServingModel: requireBoolean(m.is_serving_model, `models[${index}].is_serving_model`),
+    sourceTimeseries,
+    metadataPath: requireString(m.metadata_path, `models[${index}].metadata_path`),
+    metadataError: optionalString(m.metadata_error, `models[${index}].metadata_error`),
+  };
+}
+
+/** Parse `GET /catalog/models`. */
+export function parseModelCatalog(payload: unknown): ModelCatalog {
+  if (!isRecord(payload)) malformed('Model catalogue response was not a JSON object.');
+  const raw = payload as unknown as RawModelCatalogResponse;
+  if (!Array.isArray(raw.models)) malformed('"models" is missing or not an array.');
+
+  return {
+    count: requireNumber(raw.count, 'count'),
+    servingRunId: optionalString(raw.serving_run_id, 'serving_run_id'),
+    models: raw.models.map(parseModelCatalogEntry),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Digital Twin prediction read-path parser
+// ---------------------------------------------------------------------------
+
+function parseTwinObservedSnapshot(raw: unknown): TwinObservedSnapshot {
+  if (!isRecord(raw)) malformed('"observed" is not an object.');
+  const o = raw as unknown as RawTwinObservedSnapshot;
+
+  return {
+    stateType: requireString(o.state_type, 'observed.state_type'),
+    status: requireString(o.status, 'observed.status'),
+    value: optionalNumber(o.value, 'observed.value'),
+    unitOfMeasure: optionalString(o.unit_of_measure, 'observed.unit_of_measure'),
+    timestamp: optionalString(o.timestamp, 'observed.timestamp'),
+    source: optionalString(o.source, 'observed.source'),
+  };
+}
+
+function parseTwinPredictedSnapshot(raw: unknown): TwinPredictedSnapshot {
+  if (!isRecord(raw)) malformed('"predicted" is missing or not an object.');
+  const p = raw as unknown as RawTwinPredictedSnapshot;
+
+  const period = p.source_observation_period;
+  if (!Array.isArray(period) || period.length !== 2 || !period.every((v) => typeof v === 'string')) {
+    malformed('"predicted.source_observation_period" must be a [start, end] date pair.');
+  }
+
+  return {
+    stateType: requireString(p.state_type, 'predicted.state_type'),
+    status: requireString(p.status, 'predicted.status'),
+    value: requireNumber(p.value, 'predicted.value'),
+    unitOfMeasure: requireString(p.unit_of_measure, 'predicted.unit_of_measure'),
+    timestamp: requireString(p.timestamp, 'predicted.timestamp'),
+    source: requireString(p.source, 'predicted.source'),
+    dataset: requireString(p.dataset, 'predicted.dataset'),
+    processingVersion: requireString(p.processing_version, 'predicted.processing_version'),
+    modelRunId: requireString(p.model_run_id, 'predicted.model_run_id'),
+    modelExperiment: requireString(p.model_experiment, 'predicted.model_experiment'),
+    isRealTime: requireBoolean(p.is_real_time, 'predicted.is_real_time'),
+    lastObservedDate: requireString(p.last_observed_date, 'predicted.last_observed_date'),
+    sourceObservationPeriod: period as [string, string],
+  };
+}
+
+/** Parse `GET /twin/state/{unit_id}/prediction/{variable}`. */
+export function parseTwinPrediction(payload: unknown): TwinPrediction {
+  if (!isRecord(payload)) malformed('Twin prediction response was not a JSON object.');
+  const raw = payload as unknown as RawTwinPredictionResponse;
+
+  return {
+    unitId: requireString(raw.unit_id, 'unit_id'),
+    variable: requireString(raw.variable, 'variable'),
+    observed: raw.observed === null ? null : parseTwinObservedSnapshot(raw.observed),
+    predicted: parseTwinPredictedSnapshot(raw.predicted),
+    note: requireString(raw.note, 'note'),
   };
 }
 

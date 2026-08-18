@@ -13,10 +13,14 @@ from fastapi import FastAPI, HTTPException
 from digital_twin.state import TwinState
 from digital_twin.study_area import AOI_UNIT_ID
 
+from .catalog import router as catalog_router
 from .rainfall import router as rainfall_router
+from .twin_predictions import router as twin_predictions_router
 
 app = FastAPI(title="Greater Mumbai Digital Twin", version="0.2.0")
 app.include_router(rainfall_router)
+app.include_router(catalog_router)
+app.include_router(twin_predictions_router)
 
 
 @app.get("/twin/state")

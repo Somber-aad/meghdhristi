@@ -111,12 +111,56 @@ Processing performed: none
 ## Historical Flood Events / Extent
 
 ```
-Dataset:          UNVERIFIED - Global Flood Database (GEE), Mumbai
-                   coverage not confirmed to exist in the dataset.
-Variable:         flood_events_extent (ML target)
-Status:           PENDING / UNVERIFIED - no raw data, no confirmed
-                   Mumbai record in the candidate database.
-Processing performed: none
+Dataset:          VERIFIED (coverage confirmed) - Global Flood Database
+                   (Cloud to Street/DFO) via Google Earth Engine,
+                   GLOBAL_FLOOD_DB/MODIS_EVENTS/V1, 250m, Feb 2000-Dec 2018.
+Variable:         flood_events_extent (ML target; sparse event label,
+                   not a continuous time series — see docs/ML_BASELINE.md)
+Status:           MUMBAI COVERAGE CONFIRMED (2026-08-18) — a real, live
+                   Earth Engine query, not assumed. A user-supplied GCP
+                   service account key was wired in via the
+                   GEE_SERVICE_ACCOUNT_KEY env var (key file stays
+                   outside the repo; never copied in, printed, or
+                   committed — verified via `git status`).
+                   verify_mumbai_coverage() ran
+                   ee.ImageCollection("GLOBAL_FLOOD_DB/MODIS_EVENTS/V1")
+                   .filterBounds(aoi).size().getInfo() against the
+                   Greater Mumbai AOI bbox: 20 events intersect it.
+                   The originally recorded asset ID
+                   (GLOBAL_FLOOD_DB/MODIS_EVENTS_V1) was wrong — fixed
+                   to the real nested-collection ID from EE's live
+                   catalog page.
+                   NOT yet done (needed before this is a usable ML
+                   label): confirming which of the 20 events' footprints
+                   actually cover the AOI polygon itself (bbox is a
+                   superset), each event's real date, and whether real
+                   (non-cloud-masked) flooded pixels exist within the
+                   AOI — MODIS 250m + monsoon cloud cover makes small
+                   fast urban floods (26 July 2005-style) unreliable to
+                   resolve even where a polygon exists.
+Other sources checked (2026-08-13, re-checked 2026-08-18) — kept for
+completeness; access is no longer why GFD was blocked, but these remain
+the honest state of every other candidate, all rejected/deferred:
+  - CWC: live/forecast only, no historical archive
+  - NRSC/Bhuvan flood hazard atlas: susceptibility zonation, not
+    historical event extent; no confirmed bulk-download format
+  - DFO legacy archive (floodobservatory.colorado.edu): reachable
+    (HTTP 200/301) but its catalog is point/text event records
+    (location, date, narrative), not GIS extent polygons
+  - Copernicus EMS Rapid Mapping activations: no Mumbai activation
+    found by name search (page may be JS-rendered, not fully conclusive)
+  - GFD web viewer (global-flood-database.cloudtostreet.ai): reachable,
+    but a JS SPA backed by Earth Engine itself — same credential
+    blocker, no separate bulk-download path
+  - Guessed public GCS bucket names for the GFD asset: all 404 — Earth
+    Engine ImageCollection assets are not exposed as plain GCS buckets
+26 July 2005 Mumbai flood (Santacruz: 944mm, ~709mm/5h) has rich
+narrative documentation (Maharashtra govt fact-finding report, NIDM
+case study) but explicitly NOT treated as a GIS flood label per project
+direction — no spatial extent polygon exists for it; whether it is one
+of the 20 GFD events found is not yet checked.
+Processing performed: none (coverage confirmed, no imagery downloaded —
+per-event verification is the next step before acquisition)
 ```
 
 ## Population
@@ -148,7 +192,7 @@ Processing performed: none (no local raster to process)
 | Humidity | **Prepared (real, 31 days)** | too short to train — needs 60+ days |
 | Elevation/DEM | Pending | needs free OpenTopography API key |
 | Soil moisture | Pending, source undecided | MOSDAC approval-gated; source not finalized |
-| Flood events | Pending, unverified | Mumbai coverage unconfirmed in candidate DB |
+| Flood events | Coverage confirmed | 20 GFD events intersect Mumbai AOI bbox (verified live); per-event date/extent check still needed before use as an ML label |
 | Population | Pending | full 531MB-1.8GB download not yet performed |
 
 3 of 8 tracked datasets are now actually prepared (Phase 4 added real

@@ -23,18 +23,22 @@
  * STATUS NOTE: XGBoost training has since run (Experiments 1-6; the serving
  * model is Experiment 6, a two-stage occurrence+log-amount formulation) and
  * backend/app/rainfall.py now serves prediction/metrics/feature-importance/
- * observed-timeseries/What-If over HTTP. Those five capabilities below are
- * `integrated`. flood.risk, flood.events, scenario.simulate (the
- * *flood-hazard* What-If, not the rainfall-model one), catalog.datasets and
- * catalog.models remain genuinely not-implemented — they depend on the
- * flood hazard/risk engines (Phases 6-7) and the model/dataset registry
- * (Phase 10), none of which exist yet.
+ * observed-timeseries/What-If over HTTP. Those five capabilities are
+ * `integrated`. backend/app/catalog.py now also serves GET /catalog/datasets
+ * and GET /catalog/models, reading the same .meta.json sidecars and
+ * persisted model artifacts that already existed on disk — no second
+ * metadata system was created — so those two capabilities are `integrated`
+ * too. flood.risk, flood.events, and scenario.simulate (the *flood-hazard*
+ * What-If, not the rainfall-model one) remain genuinely not-implemented —
+ * they depend on the flood hazard/risk engines (Phases 6-7), which do not
+ * exist yet.
  */
 
 export type CapabilityStatus = 'integrated' | 'not-implemented';
 
 export type CapabilityId =
   | 'twin.state'
+  | 'twin.prediction'
   | 'timeseries.observed'
   | 'rainfall.prediction'
   | 'rainfall.modelMetrics'
@@ -73,6 +77,16 @@ export const CAPABILITIES: Record<CapabilityId, CapabilityDescriptor> = {
     expects:
       'Spatial unit geometry plus the latest state record per variable, each with an explicit available / pending / unavailable status.',
     phase: 'Phase 3',
+  },
+
+  'twin.prediction': {
+    id: 'twin.prediction',
+    label: 'Digital Twin prediction read-path',
+    status: 'integrated',
+    endpoint: 'GET /twin/state/{unit_id}/prediction/{variable}',
+    expects:
+      'The Twin\'s real observed state for a variable alongside a freshly-computed ML prediction, kept structurally distinct (never merged, never persisted): predicted rainfall targets the day after the model\'s source series ends and is explicitly labelled is_real_time: false. Only "rainfall" currently has a trained model behind it.',
+    phase: 'Phase 4 (this integration layer)',
   },
 
   'timeseries.observed': {
@@ -164,25 +178,21 @@ export const CAPABILITIES: Record<CapabilityId, CapabilityDescriptor> = {
   'catalog.datasets': {
     id: 'catalog.datasets',
     label: 'Dataset catalogue',
-    status: 'not-implemented',
+    status: 'integrated',
     endpoint: 'GET /catalog/datasets',
     expects:
-      'Per-dataset coverage: source, variable, temporal range, row count, native resolution and processing provenance.',
-    blockedBy:
-      'Coverage metadata exists as .meta.json sidecars beside each processed file, but no route reads them. Until one does, the only live dataset signal available to this UI is the per-variable status in the Digital Twin state.',
-    phase: 'Phase 10',
+      'Per-dataset coverage discovered from the existing data/processed/timeseries/*.csv files and their .meta.json sidecars: dataset id, variable, source, status, date range, row count, unit, native resolution (null for the AOI-level multi-source table, which has none of its own), processing/aggregation method, and provenance. A field a sidecar does not record is null, never guessed.',
+    phase: 'Phase 4 (this integration layer)',
   },
 
   'catalog.models': {
     id: 'catalog.models',
     label: 'Model registry',
-    status: 'not-implemented',
+    status: 'integrated',
     endpoint: 'GET /catalog/models',
     expects:
-      'Per-model status: trained / blocked / unavailable, training window, artifact id and evaluation summary.',
-    blockedBy:
-      'No model registry route exists, and no model artifacts have been created to register. `ml/pipeline.py` can report a status, but it is reachable only through the CLI, not over HTTP.',
-    phase: 'Phase 10',
+      'Per-run metadata discovered from the existing data/processed/models/ artifacts and their model.meta.json sidecars: run id, variable, experiment id, artifact availability, train/val/test windows, feature columns, MAE/RMSE, naive-persistence baseline, occurrence metrics for the two-stage models, and a serving-model indicator resolved the same way backend/app/rainfall.py already resolves it (never picked by whichever metric looks best).',
+    phase: 'Phase 4 (this integration layer)',
   },
 };
 

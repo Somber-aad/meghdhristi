@@ -754,3 +754,60 @@ prerequisite.
   split policy/hyperparameters/persistence all unmodified.
 - **Next:** inspect the feature matrix and decide whether the dataset is
   scientifically suitable for training — explicitly deferred.
+
+## 2026-08-18 — Historical IMD acquisition: rainfall audit (complete, no action) + MaxT 2001–2024 expansion
+
+- **Audited rainfall before touching anything**, per explicit instruction.
+  Found the full 2001–2024 RF25 corpus already real and complete: 24
+  yearly raw `.nc` files (`data/raw/era5_land_humidity/RF25_ind<year>_rfp25.nc`),
+  all validated sizes (leap years correctly larger), and the combined
+  `data/processed/timeseries/rainfall_historical/rainfall.csv` at exactly
+  8766 rows (2001-01-01 → 2024-12-31, the correct day count for 24 years
+  incl. 6 leap years), 0 duplicates/gaps/missing values. **No rainfall
+  acquisition was performed** — the existing 2026-08-15 expansion already
+  satisfied the full target period. Only gap found: the 2024 raw file's
+  metadata sidecar is missing (pre-existing, not created this session);
+  left untouched rather than fabricated.
+- **IMD MaxT expanded from 2 years (2023–2024) to the full 2001–2024
+  corpus** using the existing automated acquisition mechanism
+  (`ingestion.historical.run_imd_historical`, the same form-POST download
+  already proven for rainfall) — no new source, API, or mechanism
+  invented. Sanity-tested on 2001 alone first, then ran the remaining 21
+  years (2002–2022) as one batch. Zero download or validation failures;
+  rainfall years were correctly skipped as already-valid by the same call
+  (both IMD sources share one orchestration path).
+- Ran `prepare_imd_max_temperature.run_multi_year()` (already existed,
+  unmodified, mirrors the rainfall multi-year pattern): combined all 24
+  years into `data/processed/timeseries/maximum_temperature.csv` —
+  **8766 rows, 2001-01-01 → 2024-12-31, 0 duplicates**, same single
+  native 1° cell (19.5N/72.5E) as before. Unlike rainfall's historical
+  expansion (written to a separate `rainfall_historical/` path to protect
+  Experiments 1–3's exact input), this overwrote the canonical
+  `maximum_temperature.csv` in place — deliberately verified safe first:
+  the 2023–2024 subset of the new 8766-row file (731 rows) has the exact
+  same value range (26.93–38.57°C) previously documented for the old
+  731-row file, confirming the extension only adds history backward and
+  altered nothing already in use.
+- **Validation performed on every file**: byte-size vs. expected
+  leap/non-leap day count (365×31×31 vs 366×31×31), all-NaN rejection,
+  and (for the combined output) duplicate/gap/AOI-cell-consistency checks
+  — the same `_load_year_series()` path already used for the 2023–2024
+  integration, unmodified.
+- Full project test suite re-run after both operations: **508 tests, all
+  passing**, including `ml/tests` (confirmed read-only — no new files
+  under `data/processed/models/`; the existing artifacts there all
+  pre-date this session). `python -m ml.cli status` unchanged
+  (`maximum_temperature` still not wired into `ml.dataset
+  .FORECASTABLE_VARIABLES`, per existing deliberate scope boundary — this
+  session did not touch `ml/`).
+- **ERA5-Land 8-variable historical acquisition (a separate, concurrently
+  running process) was not touched**: no ERA5 provider/acquisition
+  function was called, and its batch directories
+  (`era5_land_2001_2006/`, `_2006_2010/`, `_2012_2016/`, `_2017_2022/`)
+  were independently confirmed unmodified by this session's operations.
+- No model training, no backend/frontend/digital_twin changes.
+- **Next:** decide whether the 2001–2024 MaxT/rainfall expansion should
+  feed a new multi-year common dataset (mirroring
+  `mumbai_climate_daily_2023_2024.csv`) or a rainfall-only historical
+  baseline (`docs/ML_BASELINE.md` Experiment 4) — not started this
+  session.

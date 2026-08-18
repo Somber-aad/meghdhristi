@@ -27,6 +27,8 @@ PIPELINES = {
     "imd_rainfall_combined": ("preparation.pipelines.prepare_imd_rainfall", "run_multi_year"),
     "mumbai_climate_daily_q1": "preparation.pipelines.build_mumbai_climate_daily",
     "mumbai_climate_daily_2023_2024": "preparation.pipelines.build_mumbai_climate_daily_2023_2024",
+    "worldpop_population": "preparation.pipelines.prepare_worldpop_population",
+    "opentopography_dem": "preparation.pipelines.prepare_opentopography_dem",
 }
 
 

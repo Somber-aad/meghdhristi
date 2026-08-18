@@ -7,14 +7,14 @@
 | 0 | Project/context foundation | Complete |
 | 1 | Data ingestion | Complete — see caveats in CURRENT_STATE.md |
 | 2 | Data preparation | Partial — pipeline built/tested; only the study-area boundary had real data to process, see CURRENT_STATE.md |
-| 3 | Digital Twin state engine | Partial — real state engine + API working; most variables still pending, see CURRENT_STATE.md |
+| 3 | Digital Twin state engine | Partial — real state engine + API working; rainfall/temperature/humidity now `available` (re-bootstrapped from real prepared data), soil_moisture/elevation_dem/population/flood_events_extent still pending, see CURRENT_STATE.md |
 | 4 | Baseline ML | **Partial (current)** — Experiments 1–6 trained on real data (2001–2024 rainfall); Experiment 6 (two-stage, log-amount) is the serving model, not universally better than Experiment 5 (lower MAE, higher RMSE). Served over HTTP via `ml/inference.py` + `backend/app/rainfall.py` — see CURRENT_STATE.md |
 | 5 | Advanced ML | Not started |
 | 6 | Flood hazard engine | Not started |
 | 7 | Risk + population exposure | Not started |
 | 8 | What-if simulation | **Partial (current)** — rainfall-model inference-time sensitivity (`POST /rainfall/scenario`) implemented and non-causal by design. Flood-hazard/risk What-If genuinely still not started (depends on Phases 6–7) |
 | 9 | Validation + explainability | Not started |
-| 10 | Dashboard + integration | **Partial (current)** — React frontend (brought from the `frontend` branch) wired to real Digital Twin + rainfall endpoints (Overview, Rainfall, Scenarios pages functional); dataset/model catalogue routes and flood-risk/-events pages remain not-implemented |
+| 10 | Dashboard + integration | **Partial (current)** — React frontend wired to real Digital Twin + rainfall endpoints (Overview, Rainfall, Scenarios pages functional); dataset/model catalogue (`GET /catalog/datasets`, `GET /catalog/models`) and the Digital Twin prediction read-path (`GET /twin/state/{unit_id}/prediction/{variable}`) are now implemented, tested, and wired into `DataModelsPage.tsx`; flood-risk/-events pages remain honestly not-implemented |
 
 ## Historical Data Depth (cross-cutting, not a phase)
 

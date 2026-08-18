@@ -227,11 +227,19 @@ def download_and_validate_supplemental_variables(year: int, month: int, raw_dir:
                                                    missing_variables: list,
                                                    max_retries: int = DEFAULT_MAX_RETRIES,
                                                    retry_backoff_seconds: float = DEFAULT_RETRY_BACKOFF_SECONDS,
-                                                   sleep_fn=time.sleep) -> dict:
+                                                   sleep_fn=time.sleep, existing_path: Path = None) -> dict:
     """Adds `missing_variables` (canonical CDS names) to a month that
     already has a valid raw file, WITHOUT ever overwriting the existing
     file until the merge is verified. The existing file's current
     variables are never re-requested or re-downloaded.
+
+    `existing_path` defaults to the conventional flat
+    `raw_dir/era5.raw_filename(year, month)` location. Pass it explicitly
+    to supplement a file living in one of the nested historical-batch
+    directories instead (e.g. era5_land_2001_2006/raw/2001/2001_01.nc,
+    which is missing wind) — the merge happens IN PLACE at that path, so
+    the file never moves and its existing 6 variables are preserved
+    exactly, only the 2 missing ones are added.
 
     Flow: download only the missing variables to a throwaway temp file ->
     validate them -> open both datasets, merge in memory, write the
@@ -243,7 +251,7 @@ def download_and_validate_supplemental_variables(year: int, month: int, raw_dir:
     import xarray as xr
 
     raw_dir = Path(raw_dir)
-    final_path = raw_dir / era5.raw_filename(year, month)
+    final_path = Path(existing_path) if existing_path is not None else raw_dir / era5.raw_filename(year, month)
     if not final_path.exists():
         return {"status": "failed", "reason": f"no existing file to supplement at {final_path}", "path": None}
 
@@ -253,8 +261,12 @@ def download_and_validate_supplemental_variables(year: int, month: int, raw_dir:
         return {"status": "skipped", "path": str(final_path),
                 "reason": "requested variables already present in the existing file"}
 
-    dl_tmp_path = raw_dir / f".tmp_supp_{era5.raw_filename(year, month)}.{uuid.uuid4().hex}.part"
-    merge_tmp_path = raw_dir / f".tmp_merged_{era5.raw_filename(year, month)}.{uuid.uuid4().hex}.part"
+    # Scratch files live next to final_path (not necessarily raw_dir, when
+    # existing_path points into a nested batch dir) so the final os.replace
+    # is a same-directory atomic rename.
+    scratch_dir = final_path.parent
+    dl_tmp_path = scratch_dir / f".tmp_supp_{era5.raw_filename(year, month)}.{uuid.uuid4().hex}.part"
+    merge_tmp_path = scratch_dir / f".tmp_merged_{era5.raw_filename(year, month)}.{uuid.uuid4().hex}.part"
 
     last_error = None
     for attempt in range(1, max_retries + 1):
@@ -291,7 +303,7 @@ def download_and_validate_supplemental_variables(year: int, month: int, raw_dir:
 
             merge_validation = era5.validate_month_file(
                 merge_tmp_path, year, month,
-                expected_vars=[era5.SHORT_TO_CANON[v] for v in original_vars] + new_vars,
+                expected_vars=list(original_vars) + new_vars,
             )
             if not merge_validation["valid"]:
                 merge_tmp_path.unlink(missing_ok=True)
@@ -301,12 +313,11 @@ def download_and_validate_supplemental_variables(year: int, month: int, raw_dir:
             os.replace(merge_tmp_path, final_path)
             _write_era5_month_sidecar(
                 final_path, year, month, request, request_id,
-                variables=sorted({era5.SHORT_TO_CANON[v] for v in original_vars} | set(new_vars)),
+                variables=sorted(set(original_vars) | set(new_vars)),
                 extra={
                     "supplemental_acquisition": {
                         "supplemented_at": pd.Timestamp.now(tz="UTC").isoformat(),
-                        "variables_already_present_before_this_run": sorted(
-                            era5.SHORT_TO_CANON[v] for v in original_vars),
+                        "variables_already_present_before_this_run": sorted(original_vars),
                         "variables_added_this_run": sorted(new_vars),
                         "note": "Existing variables were not re-downloaded; only the listed new variables "
                                 "were requested from CDS and merged into the pre-existing file.",

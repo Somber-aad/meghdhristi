@@ -103,6 +103,17 @@ CANON_TO_SHORT = {
 SHORT_TO_CANON = {v: k for k, v in CANON_TO_SHORT.items()}
 HISTORICAL_ERA5_LAND_VARIABLES = list(CANON_TO_SHORT)  # all 8, canonical CDS names
 
+# CDS rejects a single request for all 8 variables at once — confirmed by
+# the teammate-acquired era5_land_2012_2016 batch, whose sidecars record a
+# "6+2 variable split" strategy for exactly this reason (see each month's
+# request_metadata). Reused here as the canonical grouping so every new
+# acquisition path splits the same way.
+HISTORICAL_VARIABLES_GROUP_A = [
+    "2m_temperature", "2m_dewpoint_temperature", "total_precipitation",
+    "volumetric_soil_water_layer_1", "volumetric_soil_water_layer_2", "surface_pressure",
+]
+HISTORICAL_VARIABLES_GROUP_B = ["10m_u_component_of_wind", "10m_v_component_of_wind"]
+
 # Units as actually returned by CDS for each short variable name (verified
 # against the real files acquired by the 2012-2016/2006-2010 batches), used
 # only by the generic (non-default) branch of validate_month_file() below —

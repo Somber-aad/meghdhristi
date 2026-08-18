@@ -293,3 +293,203 @@ export interface ScenarioResult {
   isCausal: boolean;
   label: string;
 }
+
+// ---------------------------------------------------------------------------
+// Catalogue — GET /catalog/datasets, GET /catalog/models. Source of truth:
+// backend/app/catalog.py -> backend/app/schemas.py. Filesystem/metadata
+// driven on the backend; fields a .meta.json sidecar doesn't record arrive
+// as null, never guessed — parsers.ts passes that through rather than
+// defaulting it to a plausible-looking value.
+// ---------------------------------------------------------------------------
+
+export interface RawDatasetCatalogEntry {
+  dataset_id: string;
+  path: string;
+  variable: string | null;
+  variable_note: string | null;
+  source: string | null;
+  status: string;
+  start_date: string | null;
+  end_date: string | null;
+  row_count: number | null;
+  unit_of_measure: string | null;
+  /** null for an AOI-level multi-source table — it has no native grid of its own. */
+  native_resolution_deg: number | null;
+  processing_method: string | null;
+  provenance_url: string | null;
+  provenance_dataset: string | null;
+  metadata_path: string | null;
+  metadata_available: boolean;
+  metadata_error: string | null;
+}
+
+export interface RawDatasetCatalogResponse {
+  count: number;
+  datasets: RawDatasetCatalogEntry[];
+}
+
+export interface RawModelCatalogEntry {
+  run_id: string;
+  variable: string;
+  experiment: string | null;
+  artifact_status: string;
+  model_type: string | null;
+  train_date_range: [string, string] | null;
+  val_date_range: [string, string] | null;
+  test_date_range: [string, string] | null;
+  n_train: number | null;
+  n_val: number | null;
+  n_test: number | null;
+  feature_columns: string[] | null;
+  test_mae: number | null;
+  test_rmse: number | null;
+  naive_persistence_mae: number | null;
+  naive_persistence_rmse: number | null;
+  occurrence_metrics: Record<string, unknown> | null;
+  is_serving_model: boolean;
+  /** A string for a single-source run, or {variable: path} for a multivariate one. */
+  source_timeseries: string | Record<string, string> | null;
+  metadata_path: string;
+  metadata_error: string | null;
+}
+
+export interface RawModelCatalogResponse {
+  count: number;
+  /** null if no persisted run currently qualifies as the designated serving model. */
+  serving_run_id: string | null;
+  models: RawModelCatalogEntry[];
+}
+
+// ---- Parsed shapes ----
+
+export interface DatasetCatalogEntry {
+  datasetId: string;
+  path: string;
+  variable: string | null;
+  variableNote: string | null;
+  source: string | null;
+  status: string;
+  startDate: string | null;
+  endDate: string | null;
+  rowCount: number | null;
+  unitOfMeasure: string | null;
+  nativeResolutionDeg: number | null;
+  processingMethod: string | null;
+  provenanceUrl: string | null;
+  provenanceDataset: string | null;
+  metadataPath: string | null;
+  metadataAvailable: boolean;
+  metadataError: string | null;
+}
+
+export interface DatasetCatalog {
+  count: number;
+  datasets: DatasetCatalogEntry[];
+}
+
+export interface ModelCatalogEntry {
+  runId: string;
+  variable: string;
+  experiment: string | null;
+  artifactStatus: string;
+  modelType: string | null;
+  trainDateRange: [string, string] | null;
+  valDateRange: [string, string] | null;
+  testDateRange: [string, string] | null;
+  nTrain: number | null;
+  nVal: number | null;
+  nTest: number | null;
+  featureColumns: string[] | null;
+  testMae: number | null;
+  testRmse: number | null;
+  naivePersistenceMae: number | null;
+  naivePersistenceRmse: number | null;
+  occurrenceMetrics: Record<string, unknown> | null;
+  isServingModel: boolean;
+  sourceTimeseries: string | Record<string, string> | null;
+  metadataPath: string;
+  metadataError: string | null;
+}
+
+export interface ModelCatalog {
+  count: number;
+  servingRunId: string | null;
+  models: ModelCatalogEntry[];
+}
+
+// ---------------------------------------------------------------------------
+// Digital Twin prediction read-path — GET /twin/state/{unit_id}/prediction/
+// {variable}. Source of truth: backend/app/twin_predictions.py ->
+// backend/app/schemas.py. `observed` is the Twin's own real stored state
+// (may be null if the variable has no record at all); `predicted` is
+// recomputed from the persisted ML model on every request and is NEVER
+// written back into the Twin — see digital_twin/predictions.py.
+// ---------------------------------------------------------------------------
+
+export interface RawTwinObservedSnapshot {
+  state_type: string;
+  status: string;
+  value: number | null;
+  unit_of_measure: string | null;
+  timestamp: string | null;
+  source: string | null;
+}
+
+export interface RawTwinPredictedSnapshot {
+  state_type: string;
+  status: string;
+  value: number;
+  unit_of_measure: string;
+  timestamp: string;
+  source: string;
+  dataset: string;
+  processing_version: string;
+  model_run_id: string;
+  model_experiment: string;
+  is_real_time: boolean;
+  last_observed_date: string;
+  source_observation_period: [string, string];
+}
+
+export interface RawTwinPredictionResponse {
+  unit_id: string;
+  variable: string;
+  observed: RawTwinObservedSnapshot | null;
+  predicted: RawTwinPredictedSnapshot;
+  note: string;
+}
+
+// ---- Parsed shapes ----
+
+export interface TwinObservedSnapshot {
+  stateType: string;
+  status: string;
+  value: number | null;
+  unitOfMeasure: string | null;
+  timestamp: string | null;
+  source: string | null;
+}
+
+export interface TwinPredictedSnapshot {
+  stateType: string;
+  status: string;
+  value: number;
+  unitOfMeasure: string;
+  timestamp: string;
+  source: string;
+  dataset: string;
+  processingVersion: string;
+  modelRunId: string;
+  modelExperiment: string;
+  isRealTime: boolean;
+  lastObservedDate: string;
+  sourceObservationPeriod: [string, string];
+}
+
+export interface TwinPrediction {
+  unitId: string;
+  variable: string;
+  observed: TwinObservedSnapshot | null;
+  predicted: TwinPredictedSnapshot;
+  note: string;
+}

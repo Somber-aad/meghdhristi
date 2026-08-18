@@ -1,11 +1,207 @@
 # Current State
 
-**Phase: Greater Mumbai prototype integration (current) — XGBoost → FastAPI → Digital Twin → frontend → What-If, first demonstrable vertical slice**
+**Phase: Greater Mumbai prototype integration — production-safety hardening pass (current)**
 
-The rest of this file (below) predates this integration work and is stale
-in places — e.g. it still says "no model has been trained." It is kept
-for history rather than rewritten; this section is authoritative for the
-integration layer.
+The rest of this file (below, including the "Greater Mumbai prototype
+integration" section immediately following) predates this pass and is
+kept for history rather than rewritten; THIS section is authoritative.
+Run concurrently with an independent, untouched ERA5-Land 8-variable
+historical acquisition (`scripts/acquire_era5_8var_queue.py`) — see
+"Independent, in-progress: ERA5 8-variable acquisition" below. Nothing
+in this pass depends on that acquisition finishing, and nothing in that
+acquisition was read from, modified, or interrupted by this pass.
+
+## Established (production-safety hardening pass)
+
+**1. Fixed a real production bug: model selection no longer trusts
+"newest directory."** `ml/inference.py::load_latest_model()` picked the
+lexicographically-latest run directory under
+`data/processed/models/rainfall/` unconditionally. A stray, untagged
+rerun (`20260817T172802364843Z` — no `experiment` field, apparently a
+manual `python -m ml.cli train rainfall` invocation, preserved
+untouched, not deleted) became "latest" and made every rainfall-serving
+code path 503. **Fix**: new `ml.inference.load_serving_model()` selects
+the latest run whose OWN `model.meta.json` is actually tagged
+`experiment == ml.pipeline.EXPERIMENT_6_ID` (reusing the project's
+existing experiment-id constant, not a new one) — never by directory
+recency alone, and a malformed/untagged run is skipped as a candidate
+rather than breaking resolution for the others. `backend/app/rainfall.py
+::_load_current_model()` and `backend/app/catalog.py::_serving_run_id()`
+both now call it, so `/rainfall/*` and the catalogue agree with each
+other and both correctly resolve to Experiment 6
+(`20260815T102628201497Z`) despite the stray run still being present on
+disk. 13 new regression tests in `ml/tests/test_inference.py`
+(`TestLoadServingModel*`) prove: Experiment 6 is selected correctly on
+real data; a newer untagged run does not replace it; a newer
+differently-tagged run does not replace it; a malformed
+`model.meta.json` is skipped, not fatal; a directory with no sidecar at
+all is skipped; the most recent among several correctly-tagged runs
+wins; and "only malformed runs present" raises rather than guessing.
+`load_latest_model()` itself is unchanged (still genuinely
+experiment-agnostic, used for inspection/debugging) — the fix is a new,
+separate, stricter selector for anything that calls itself "the serving
+model."
+
+**2. Test isolation audited — one real bug found and fixed, one
+suspicion disproven.** Empirically verified (not assumed) by running
+the full `ml/tests` suite before/after and diffing
+`data/processed/models/`: **the test suite does NOT create production
+artifacts** — the existing `test_pipeline.py`/`test_experiment_report.py`
+snapshot-diff guards work, and the stray Aug-17 run was a real manual
+CLI invocation, not test pollution (disproving a suspicion recorded in
+this repo's own prior audit notes). A **real, separate bug** was found
+and fixed instead: `ml/persistence.py::_new_run_dir()` used
+`mkdir(..., exist_ok=True)`, so two saves whose `datetime.now()` calls
+landed in the same microsecond silently shared one run directory —
+directly contradicting the function's own "never overwrite" docstring
+promise. Fixed to `exist_ok=False` with a numeric-suffix retry on
+collision (preserves lexicographic/chronological ordering). Regression
+test `test_same_microsecond_collision_still_gets_distinct_directories`
+forces the collision via a frozen clock rather than hoping to catch it
+by timing. `ml/tests/test_inference.py` was also hardened: every test
+that exercises "the real serving model" now calls
+`load_serving_model()` instead of `load_latest_model()` (restoring the
+tests' actual intent — they predate the stray run and assumed
+"latest == Experiment 6"), plus a `MODELS_DIR`-snapshot guard was added
+matching `test_pipeline.py`'s pattern. Full suite, run twice with a
+directory diff in between: **294 `ml/` tests, 0 failures, 0 new
+artifacts.**
+
+**3. Digital Twin re-bootstrapped to the real current data state.**
+`digital_twin.sqlite` had not been rebuilt since 2026-08-14 — before
+rainfall/temperature/humidity had any real prepared data — so it still
+reported all three as `pending` weeks after 731-day real series existed
+on disk. `digital_twin/bootstrap.py::run()` now checks, per approved
+variable, whether a real `ml/`-dataset-contract series exists
+(`ml.dataset.load_variable_timeseries`, the SAME validated loader every
+other consumer uses — no second readiness check invented) and writes an
+honest `observed`/`available` record with the series' latest real value,
+date, and sidecar-sourced provenance if it validates, or an honest
+`observed`/`pending` record with a real reason if it doesn't. Re-run
+live against the real DB: `rainfall` → available, 0.0mm, 2024-12-31,
+IMD; `temperature` → available, 26.69°C, 2024-12-31, ERA5-Land;
+`humidity` → available, 67.36%, 2024-12-31, ERA5-Land — `soil_moisture`
+/`elevation_dem`/`population`/`flood_events_extent` remain honestly
+`pending` (none have real data; unchanged). `area_km2` unaffected.
+Re-running is idempotent by design (`state_records` is append-only;
+`get_latest_state` returns the newest row per variable). **This never
+writes `predicted` state** — bootstrap only ever constructs
+`state_type=observed`/`derived`; a new regression test
+(`TestBootstrapNeverTouchesPredictedState`) asserts this directly. 9
+tests in `digital_twin/tests/test_bootstrap.py` (real-data integration
+tests plus mocked-`DataUnavailableError` tests for the honest-pending
+fallback, independent of what real files happen to exist). Full
+`digital_twin/` suite: **24 tests, 0 failures.**
+
+**4/5. Dataset/model catalogue and the Digital Twin prediction
+read-path — already built in the prior session (`backend/app/catalog.py`,
+`backend/app/twin_predictions.py`), now verified correct against the
+FIXED model selection.** `GET /catalog/models` correctly shows
+`serving_run_id: "20260815T102628201497Z"` and marks only that run
+`is_serving_model: true`; the stray untagged run appears in the list
+(never hidden) with `experiment: null`, `is_serving_model: false`. `GET
+/catalog/datasets` unchanged (8 datasets discovered, native-resolution
+distinctions preserved). `GET /twin/state/{unit_id}/prediction/{variable}`
+verified live: `observed` (2024-12-31, 0.0mm, IMD, real Twin state) and
+`predicted` (2025-01-01, 0.0mm, Experiment 6, `is_real_time: false`)
+returned as distinct, separately-labelled objects — never merged, never
+persisted (`digital_twin.state.TwinState.upsert_state` is never called
+by this route).
+
+**6. All `/rainfall/*` and `/twin/*` endpoints verified live** (real
+`uvicorn` process, real `curl`, not just the test suite):
+`/rainfall/prediction` → 200 (was 503 before the fix), Experiment 6;
+`/rainfall/metrics` → 200, primary=Experiment 6 vs compare_to=Experiment
+5, MAE 5.4938 vs 5.6648, RMSE 16.1039 vs 14.9988 (still correctly NOT
+presented as universally better); `/rainfall/feature-importance` → 200;
+`POST /rainfall/scenario` → 200, baseline 4.2666mm vs scenario 40.8104mm
+for a wet-vs-dry 7-day window (What-If functional); `/twin/state` → 200,
+reflects the re-bootstrapped state. **Full `backend/tests/` suite
+(`python -m unittest discover -s backend/tests`, since `backend/` has no
+top-level `__init__.py` and is silently skipped by a root-level
+discover — pre-existing, not fixed here as it's a packaging convention
+question, not a bug in scope): 45 tests, 0 failures, 1 honest skip**
+(a test that explicitly checks the "no qualifying model" 503 path skips
+itself now that a qualifying model correctly resolves — the skip itself
+is the passing signal).
+
+**7. DEM: verified ready, genuinely still blocked, nothing fabricated.**
+`ingestion/providers/opentopography_dem.py` re-inspected: request
+builder, download, and TIFF-signature validation are all real and
+correct; `preparation/raster_clip.py::clip_raster()` (generic,
+unit-tested) would clip it to the Greater Mumbai AOI immediately once a
+real file exists. **`OPENTOPOGRAPHY_API_KEY` is not set** (no `.env`
+file anywhere in the repo, env var unset) — confirmed live, not
+assumed. No acquisition was attempted; no DEM-specific preparation
+pipeline was written speculatively (there is nothing real to run it
+against yet, and the project's established pattern is to build/verify a
+pipeline against real data, not in advance of it).
+
+**8. Flood hazard: correctly NOT built this pass.** The task's own
+instruction was conditional — "if DEM is available, build the
+foundation" — and DEM is not available (see #7). No
+`rainfall→hazard`/`rainfall→risk` code of any kind was added. This
+remains a hard zero, confirmed by the same exhaustive grep this repo's
+prior audit already ran (`risk`/`hazard` appear only in docstrings
+explaining the absence).
+
+**9. Population / soil moisture / flood events: all still genuinely
+blocked, all still honestly reported, none touched.** WorldPop remains
+verify-only (`SOURCE_VERIFIED_NOT_DOWNLOADED.txt`, full 500MB-1.8GB
+raster deliberately not fetched — server doesn't honor Range requests,
+so no windowed clip is possible either); MOSDAC soil moisture remains
+`AUTH_REQUIRED` (no `MOSDAC_USERNAME`/`PASSWORD`); GEE flood events
+remains `provider_module: ""`, Mumbai coverage unconfirmed. No new
+acquisition was started for any of the three (per the "only ERA5 is the
+other active acquisition, don't start competing large jobs" instruction).
+
+**10. Frontend wired to the (now-correct) catalogue and prediction
+read-path.** New: `frontend/src/api/catalog.ts` (+ types/parsers for
+`DatasetCatalog`/`ModelCatalog`), `frontend/src/hooks/useCatalog.ts`;
+`frontend/src/api/twin.ts` gained `fetchTwinPrediction()`, `useTwinState.ts`
+gained `useTwinPrediction()`; `frontend/src/api/types.ts`/`parsers.ts`
+gained hand-written runtime-validated parsers for both new response
+shapes (same "throw on anything unexpected, never default to a
+plausible-looking value" convention as every existing parser).
+`capabilities.ts` gained a `twin.prediction` entry (previously had none
+at all despite the route existing) and flipped `catalog.datasets`/
+`catalog.models` to `integrated` (they were already implemented but
+still marked `not-implemented`, a real, now-fixed drift the prior
+session's audit had flagged). `DataModelsPage.tsx`'s hardcoded 3-row
+`KNOWN_DATASETS` constant and hardcoded "Training has not run" model
+text are GONE, replaced with live `GET /catalog/datasets`/`GET
+/catalog/models` tables and a new "Digital Twin Prediction Provenance"
+card rendering `observed`/`predicted` side by side. `RainfallPage.tsx`/
+`ScenariosPage.tsx`'s existing rainfall content is unchanged; no
+flood-risk visualization was added or implied. Verified: `tsc -b
+--noEmit` clean, production `vite build` clean, and — the same
+end-to-end verification method this project has used before — a real
+`uvicorn` + real `vite dev` process pair, with the actual dev-server
+proxy (`/api/*` → FastAPI) confirmed live via `curl` returning real
+catalogue and prediction JSON through the proxy exactly as the browser
+would receive it. (No frontend test files exist in this repo at all —
+confirmed via `npm run test`, "No test files found" — pre-existing,
+out of this pass's scope.)
+
+**11. ML was deliberately NOT expanded.** No training run of any kind
+was executed. The 8-variable ERA5 acquisition variables are not new
+ML features — that audit is explicitly deferred until acquisition
+finishes.
+
+## Independent, in-progress: ERA5 8-variable acquisition (NOT part of this pass)
+
+`scripts/acquire_era5_8var_queue.py` was running before this pass began
+and was not read from, modified, or interrupted by it. Snapshot only
+(re-verify before relying on it): **55 of 120 queued actions complete**
+as of this pass's end (`data/raw/era5_land_humidity/
+era5_8var_acquisition_results.json`, incrementally written). **Do NOT
+claim the 2001-2024 8-variable corpus is complete** — it is not, and
+this pass makes no changes that depend on it finishing. Per
+docs/ML_NOTES.md's existing rule, the acquired variables (`tp`,
+`swvl1`, `swvl2`, `sp`, `u10`, `v10`) are not automatically approved ML
+features even once acquisition finishes; that audit (temporal
+completeness, spatial consistency, units, aggregation semantics, AOI
+aggregation, missingness) is a separate, deliberately deferred task.
 
 ## Established (Greater Mumbai prototype integration)
 

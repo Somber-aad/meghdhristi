@@ -24,7 +24,14 @@ import pandas as pd
 import xgboost as xgb
 
 from ml.persistence import MODELS_DIR
+from ml.pipeline import EXPERIMENT_6_ID
 from ml.two_stage import DECISION_THRESHOLD, combine_stages, expm1_inverse
+
+# The designated serving experiment for the "current" rainfall model.
+# Reuses ml.pipeline's own canonical experiment-id constant (the same
+# one ml.pipeline.run_two_stage_log_amount() tags Experiment 6 runs
+# with) rather than a second hardcoded string -- one name, one place.
+CURRENT_SERVING_EXPERIMENT = EXPERIMENT_6_ID
 
 # The feature columns expected by the trained model, in exact order.
 # This must match what ml/features.py produces for the two-stage experiments.
@@ -314,6 +321,72 @@ def load_latest_model(models_dir: Path = MODELS_DIR, variable: str = "rainfall")
 
     latest = run_dirs[-1]
     return RainfallModel(latest)
+
+
+def load_serving_model(
+    models_dir: Path = MODELS_DIR,
+    variable: str = "rainfall",
+    experiment: str = CURRENT_SERVING_EXPERIMENT,
+) -> RainfallModel:
+    """Loads the model that is ACTUALLY designated to serve production
+    inference for `variable` -- deliberately NOT the same thing as
+    `load_latest_model()`.
+
+    `load_latest_model()` is intentionally experiment-agnostic (it
+    answers "what's the newest run on disk", useful for inspection /
+    `compare-experiments` / debugging) and will happily return an
+    unfinished, mistagged, or merely-newer experimental run. That is
+    exactly the bug this function exists to avoid for anything that
+    calls itself "the serving model": a run is only ever selected here
+    if its OWN `model.meta.json` records `experiment == experiment`
+    (the project's existing experiment-id convention, e.g.
+    `ml.pipeline.EXPERIMENT_6_ID`) -- never by directory recency alone.
+
+    Among the runs that DO carry the matching tag, the most recent one
+    is used (so a genuine retrain of the designated experiment is
+    picked up automatically) -- but an untagged or differently-tagged
+    run, however new, is never a candidate.
+
+    Runs with a missing or unparseable `model.meta.json` are silently
+    skipped as candidates rather than raising: one malformed/incomplete
+    run must never break resolution for every other run.
+
+    Raises:
+        InferenceError: if the variable's model directory doesn't exist,
+            or no persisted run is tagged with `experiment`.
+    """
+    var_dir = models_dir / variable
+    if not var_dir.exists():
+        raise InferenceError(
+            f"No model directory for variable '{variable}' at {var_dir}"
+        )
+
+    all_run_dirs = sorted((d for d in var_dir.iterdir() if d.is_dir()), key=lambda d: d.name)
+    if not all_run_dirs:
+        raise InferenceError(f"No model run directories found under {var_dir}")
+
+    matching = []
+    for run_dir in all_run_dirs:
+        meta_path = run_dir / "model.meta.json"
+        if not meta_path.exists():
+            continue
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        if meta.get("experiment") == experiment:
+            matching.append(run_dir)
+
+    if not matching:
+        raise InferenceError(
+            f"No persisted '{variable}' run is tagged as the designated serving "
+            f"experiment '{experiment}'. {len(all_run_dirs)} run director"
+            f"{'y' if len(all_run_dirs) == 1 else 'ies'} exist under {var_dir}, "
+            f"but none carry a matching 'experiment' field in model.meta.json "
+            f"(unknown/experimental runs are never auto-selected as serving models)."
+        )
+
+    return RainfallModel(matching[-1])
 
 
 def load_model_by_run_id(

@@ -8,12 +8,13 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { POLL_INTERVAL_MS, POLLING_ENABLED } from '@/config/env';
 import { ApiError } from '@/api/errors';
-import { AOI_UNIT_ID, fetchTwinState, fetchTwinStateForUnit } from '@/api/twin';
-import type { StateRecord, TwinState } from '@/api/types';
+import { AOI_UNIT_ID, fetchTwinPrediction, fetchTwinState, fetchTwinStateForUnit } from '@/api/twin';
+import type { StateRecord, TwinPrediction, TwinState } from '@/api/types';
 
 export const twinKeys = {
   all: ['twin'] as const,
   state: (unitId?: string) => ['twin', 'state', unitId ?? 'default'] as const,
+  prediction: (unitId: string, variable: string) => ['twin', 'prediction', unitId, variable] as const,
 };
 
 /**
@@ -54,6 +55,26 @@ export function useTwinStateForUnit(
     queryKey: twinKeys.state(unitId),
     queryFn: ({ signal }) => fetchTwinStateForUnit(unitId, { signal }),
     enabled: enabled && unitId.length > 0,
+    ...sharedOptions,
+  });
+}
+
+/**
+ * `GET /twin/state/{unit_id}/prediction/{variable}` — read-only ML
+ * prediction alongside the Twin's own observed state, structurally
+ * separated (see backend/app/twin_predictions.py). 503s until a
+ * qualifying serving model is persisted; retried like any other
+ * transient/availability gap.
+ */
+export function useTwinPrediction(
+  unitId: string,
+  variable: string,
+  enabled = true,
+): UseQueryResult<TwinPrediction, ApiError> {
+  return useQuery<TwinPrediction, ApiError>({
+    queryKey: twinKeys.prediction(unitId, variable),
+    queryFn: ({ signal }) => fetchTwinPrediction(unitId, variable, { signal }),
+    enabled: enabled && unitId.length > 0 && variable.length > 0,
     ...sharedOptions,
   });
 }

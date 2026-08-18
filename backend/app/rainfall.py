@@ -14,7 +14,14 @@ from fastapi import APIRouter, HTTPException, Query
 
 from ml.dataset import FORECASTABLE_VARIABLES, load_variable_timeseries
 from ml.exceptions import DataUnavailableError
-from ml.inference import InferenceError, load_latest_model, load_model_by_run_id, predict_latest, run_scenario
+from ml.inference import (
+    CURRENT_SERVING_EXPERIMENT,
+    InferenceError,
+    load_model_by_run_id,
+    load_serving_model,
+    predict_latest,
+    run_scenario,
+)
 from ml.persistence import MODELS_DIR
 
 from .schemas import (
@@ -31,9 +38,10 @@ from .schemas import (
 router = APIRouter()
 
 # Experiment 6 is the current prototype serving model (log1p Stage 2).
-# Kept as a name, not a hardcoded run id, so `_load_current_model` always
-# resolves to whatever the latest persisted Experiment 6 run actually is.
-CURRENT_EXPERIMENT_ID = "experiment_6_log_amount_stage2"
+# Sourced from ml.inference.CURRENT_SERVING_EXPERIMENT (itself
+# ml.pipeline.EXPERIMENT_6_ID) rather than redefined here, so there is
+# exactly one place this project names its serving experiment.
+CURRENT_EXPERIMENT_ID = CURRENT_SERVING_EXPERIMENT
 # Experiment 5 is the nearest prior formulation — surfaced for comparison
 # because Experiment 6 is NOT universally better (lower test MAE, higher
 # test RMSE than Experiment 5; see docs/ML_BASELINE.md).
@@ -41,23 +49,18 @@ COMPARISON_EXPERIMENT_ID = "experiment_5_two_stage_historical"
 
 
 def _load_current_model():
+    """Loads the designated serving model — the latest persisted run
+    that is actually TAGGED as Experiment 6, via `ml.inference.
+    load_serving_model()`. Deliberately NOT "whichever run directory is
+    lexicographically newest": an untagged/experimental/malformed run
+    (e.g. a stray manual CLI rerun) must never silently become the
+    model this API serves. See ml/inference.py's `load_serving_model`
+    docstring for the full selection contract.
+    """
     try:
-        model = load_latest_model()
+        return load_serving_model(experiment=CURRENT_EXPERIMENT_ID)
     except InferenceError as exc:
         raise HTTPException(status_code=503, detail=f"No trained rainfall model available: {exc}") from exc
-    if model.experiment != CURRENT_EXPERIMENT_ID:
-        # The prototype is specified to serve Experiment 6. If the latest
-        # persisted run is something else, that's a real state to report,
-        # not to silently paper over by serving a different model than
-        # documented.
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                f"Latest persisted rainfall run is '{model.experiment}', not the "
-                f"prototype's designated serving model '{CURRENT_EXPERIMENT_ID}'."
-            ),
-        )
-    return model
 
 
 def _find_run_for_experiment(experiment_id: str, models_dir: Path = MODELS_DIR):

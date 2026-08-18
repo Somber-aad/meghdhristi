@@ -46,6 +46,52 @@
   color: var(--text-tertiary);
 }
 
+/* ---- Twin prediction provenance ---- */
+.provenanceGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-4);
+}
+
+.provenanceColumn {
+  padding: var(--space-4);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.provenanceHeading {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+  margin: 0 0 var(--space-3) 0;
+}
+
+.provenanceList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.provenanceList > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.provenanceList dt {
+  color: var(--text-tertiary);
+}
+
+.provenanceList dd {
+  margin: 0;
+  color: var(--text-primary);
+  text-align: right;
+}
+
 /* ---- Capability registry grid ---- */
 .capGrid {
   display: grid;
