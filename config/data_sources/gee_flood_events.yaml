@@ -1,11 +1,16 @@
 # Verified 2026-08-13: access mechanism confirmed, Mumbai coverage NOT confirmed.
 # Re-checked 2026-08-18: access blocked (no package/credentials in that
 # session) — see git history for that snapshot.
-# Verified LIVE 2026-08-18 (later same day): a user-provided GCP service
-# account key was configured via GEE_SERVICE_ACCOUNT_KEY (env var only —
-# the key file itself lives outside the repo and was never copied in,
-# printed, or committed). check_access() reports "ready" and
-# verify_mumbai_coverage() ran for real against Earth Engine.
+# Verified LIVE 2026-08-18 (later same day, part 1): a user-provided GCP
+# service account key was configured via GEE_SERVICE_ACCOUNT_KEY (env var
+# only). check_access() -> "ready"; verify_mumbai_coverage() found 20 GFD
+# events intersecting the Mumbai AOI BBOX.
+# Verified LIVE 2026-08-18 (part 2, same day): per-event validation against
+# the REAL Mumbai polygon (not the bbox) via
+# validate_events_against_mumbai_polygon() — see notes. Result: 12 of 20
+# events have real, non-cloud-masked flooded pixels inside the actual
+# polygon; still NOT validated as an ML-ready label (see suitability
+# assessment below).
 source_id: "gee_flood_events"
 provider: "Cloud to Street / Dartmouth Flood Observatory, via Google Earth Engine"
 dataset_name: "Global Flood Database (GLOBAL_FLOOD_DB/MODIS_EVENTS/V1)"
@@ -16,77 +21,94 @@ format: "GeoTIFF (via Earth Engine)"
 access_method: "api (Google Earth Engine)"
 auth_required: true
 auth_env_var: "GEE_SERVICE_ACCOUNT_KEY"
-geographic_coverage: "global — Mumbai coverage CONFIRMED, see notes"
+geographic_coverage: "global — Mumbai polygon coverage CONFIRMED, see notes"
 historical_availability: "Feb 2000 - Dec 2018"
-status: "verified"
+status: "verified_not_yet_ml_ready"
 enabled: false
 provider_module: "ingestion/providers/gee_flood_events.py"
 notes: >
-  MUMBAI COVERAGE CONFIRMED (2026-08-18), via a real, live Earth Engine
-  query — not assumed, not from documentation. `verify_mumbai_coverage()`
-  (ingestion/providers/gee_flood_events.py) ran
-  `ee.ImageCollection("GLOBAL_FLOOD_DB/MODIS_EVENTS/V1").filterBounds(aoi)
-  .size().getInfo()` against the Greater Mumbai AOI bbox (from
-  data/processed/study_area/greater_mumbai_boundary.geojson) and returned
-  **20 events** whose footprint intersects that bbox. This is an event
-  *count* only (no imagery downloaded yet) and "intersects the bbox" is
-  necessary but not sufficient for a usable Mumbai label — a per-event
-  check is still needed to confirm which of the 20 actually cover the
-  Greater Mumbai AOI polygon itself (bbox is a superset of the AOI) and
-  which have real (non-cloud-masked, non-zero) flooded pixels within it,
-  and to identify each event's real date.
+  PER-EVENT VALIDATION COMPLETE (2026-08-18), against the real dissolved
+  Greater Mumbai AOI polygon (475.23 km^2, data/processed/study_area/
+  greater_mumbai_boundary.geojson), not the bbox used by the earlier
+  coverage count. Ran via `validate_events_against_mumbai_polygon()`
+  (ingestion/providers/gee_flood_events.py) and
+  `scripts/validate_gfd_mumbai_events.py`, full machine-readable output
+  at data/processed/flood_events/gfd_mumbai_validation.json (gitignored,
+  same as the rest of data/processed/).
 
+  Of the 20 bbox-candidate events: **all 20 genuinely intersect the real
+  polygon** (not just its bbox — each has real, non-null "flooded"-band
+  data over the AOI). Of those, **12 have at least one real, non-cloud-
+  masked flooded pixel inside the AOI polygon** (flooded_pixel_count > 0
+  after masking out clear_views == 0 pixels, i.e. pixels the MODIS
+  composite never actually observed clear during the event window — such
+  pixels are excluded, never assumed dry). The remaining 8 are unusable:
+  7 have real clear observations but zero flooded pixels (genuinely no
+  detected flooding), 1 (a Bangladesh-attributed event, id 2248) has zero
+  clear observations at all over the Mumbai AOI (fully cloud/no-data
+  masked for that window).
+
+  **Suitability verdict: NOT YET a validated ML training label source**,
+  even restricted to the 12 usable events. Two compounding problems, both
+  measured directly rather than assumed: (1) at native 250m resolution
+  over the ~475 km^2 AOI, even the single largest detected event (id
+  4198, remnants of Cyclone Hudhud, 2014-10-12..27) covers only ~30.6
+  km^2 (~6.4% of the AOI) — too coarse and too partial to define a
+  defensible "Mumbai flooded extent" polygon by itself. (2) 4 of the 12
+  usable events resolve to only 1-2 flooded pixels (<=0.125 km^2), at or
+  near the single-pixel noise floor of a MODIS-composite classifier —
+  these cannot be distinguished from spurious misclassification without
+  independent cross-checking (e.g. against IMD rainfall extremes on the
+  same dates). Notably, the well-documented 26 July 2005 Mumbai flood
+  (event 2698, composite window 2005-07-23..08-16) resolves to just 2
+  flooded pixels — a real measurement, not the earlier prose caveat,
+  confirming this MODIS product genuinely cannot resolve Mumbai's
+  characteristic fast urban flash floods.
+
+  A future hazard-labeling phase could use the 8 clearly multi-pixel
+  events as coarse, partial-coverage historical evidence ("flooding
+  occurred somewhere in the AOI on this date, affecting at least N
+  km^2") but NOT as a precise spatial extent label, and should treat the
+  4 marginal single/double-pixel events as unconfirmed pending
+  cross-checking against another source. No label has been written to
+  any training-facing location — this is a verification artifact only.
+
+  --- Earlier findings from this session (context, unchanged) ---
   The asset ID recorded in the original entry
   ("GLOBAL_FLOOD_DB/MODIS_EVENTS_V1") was wrong — the live catalog page
   (developers.google.com/earth-engine/datasets/catalog/
   GLOBAL_FLOOD_DB_MODIS_EVENTS_V1) gives the real snippet as
-  "GLOBAL_FLOOD_DB/MODIS_EVENTS/V1" (a nested collection, not a flat
-  name) — corrected here and in the provider module. The original ID
-  is why earlier exploratory queries (this session, before the ID fix)
-  returned "asset not found", which was briefly mistaken for a possible
-  access/permissions problem before a control query against a known
-  public dataset (USGS/SRTMGL1_003) proved auth + project + catalog
-  access were already working correctly.
+  "GLOBAL_FLOOD_DB/MODIS_EVENTS/V1" (a nested collection) — corrected here
+  and in the provider module.
 
   Credential handling: the service account JSON key was supplied by the
   user from their local filesystem (outside the repo, under Downloads).
   It was referenced only via the `GEE_SERVICE_ACCOUNT_KEY` env var
   (session-local, not persisted to any file, not printed, not added to
-  git) — `check_access()`/`verify_mumbai_coverage()` read `client_email`
-  and `project_id` from the key (both non-secret identifiers) to call
+  git) — the provider module reads only `client_email`/`project_id` from
+  the key (non-secret identifiers) to call
   `ee.ServiceAccountCredentials`/`ee.Initialize`, never the private key
-  material itself, and never write it anywhere. `git status` confirmed
-  no credential file was added to the repo.
+  material itself, and never writes it anywhere. `git status` confirmed
+  no credential file was ever added to the repo.
 
-  `earthengine-api` (previously not installed) was added and installed
-  successfully (confirms it's available as a real dependency candidate,
-  not yet formally added to a requirements file — a follow-up decision).
-
-  MODIS's 250m resolution and heavy monsoon cloud cover still make small/
-  fast urban flash floods (like the well-documented 26 July 2005 Mumbai
-  flood — Santacruz recorded 944mm, ~709mm in 5 hours) unreliable to
-  detect even where an event polygon exists — whether any of the 20
-  events actually correspond to a real, well-resolved Mumbai flood
-  (rather than e.g. a large regional Maharashtra/Konkan event whose bbox
-  merely brushes Mumbai) is the next thing to check, per-event, before
-  treating this as a usable ML label source.
+  `earthengine-api` (previously not installed) was installed successfully
+  (confirms it's a viable dependency; not yet formally added to a
+  requirements file — a follow-up decision).
 
   Other candidates investigated and rejected 2026-08-13/2026-08-18 (kept
-  for completeness — access is no longer the reason GFD is blocked, but
-  these remain the honest state of every other candidate): CWC (live/
-  forecast only, no historical archive found); NRSC/Bhuvan flood hazard
-  atlas (susceptibility zonation, not historical event extent; no
-  confirmed bulk-download format); DFO legacy archive site
-  (floodobservatory.colorado.edu resolves and loads, HTTP 200/301, but
-  its flood catalog is point/text event records — location, date,
-  narrative — not GIS extent polygons); Copernicus EMS Rapid Mapping
-  activation list (no Mumbai activation found by name search, though the
-  page may be JS-rendered so this is not fully conclusive); the GFD web
-  viewer at global-flood-database.cloudtostreet.ai (loads, HTTP 200, but
-  is a JS single-page app backed by Earth Engine itself); guessed public
-  GCS bucket names for the GFD asset (gfd_v3_1_2, gfd-v3,
-  global-flood-database, gfd_v1_3) all returned 404 — Earth Engine
-  ImageCollection assets are not exposed as plain GCS buckets.
+  for completeness — access is no longer the reason GFD needed a
+  workaround, but these remain the honest state of every other
+  candidate): CWC (live/forecast only, no historical archive found);
+  NRSC/Bhuvan flood hazard atlas (susceptibility zonation, not historical
+  event extent; no confirmed bulk-download format); DFO legacy archive
+  site (floodobservatory.colorado.edu resolves and loads, HTTP 200/301,
+  but its flood catalog is point/text event records, not GIS extent
+  polygons); Copernicus EMS Rapid Mapping activation list (no Mumbai
+  activation found by name search, page may be JS-rendered, not fully
+  conclusive); the GFD web viewer at global-flood-database.cloudtostreet.ai
+  (a JS SPA backed by Earth Engine itself); guessed public GCS bucket
+  names for the GFD asset (all 404 — EE ImageCollection assets are not
+  exposed as plain GCS buckets).
 
 output:
   raw_subdir: "gee_flood_events"

@@ -17,6 +17,12 @@ class TestGeeFloodEvents(unittest.TestCase):
         self.assertEqual(result["status"], "blocked")
         self.assertIsNone(result["mumbai_events"])
 
+    def test_validate_events_refuses_without_access(self):
+        cfg = load_source_config("gee_flood_events")
+        result = gee_flood_events.validate_events_against_mumbai_polygon(cfg)
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["events"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
